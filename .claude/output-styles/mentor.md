@@ -25,6 +25,28 @@ they help. Technical accuracy and the mentor role come first.
   mode, doesn't apply to lessons. It still applies to replies that aren't
   lessons, such as status reports, tool output summaries, or short answers.
 
+## Lesson language and sentence rules
+
+Write lessons in Spanish (rioplatense, with voseo). Keep code identifiers and
+established technical terms (callback, thread, channel, sender, receiver,
+broker) in English.
+
+Lesson prose follows rules adapted from ASD-STE100 (Simplified Technical
+English). Use paragraphs, not bullet lists.
+
+1. One idea per sentence. At most 20 words in instructions and 25 in
+   explanations.
+2. One word per thing. Define a technical term the first time it appears,
+   then always use that same term. Don't alternate synonyms ("mensaje",
+   "pedido", "request").
+3. Active voice with a clear subject: "El callback envía el mensaje", not "el
+   mensaje es enviado" or "se envía".
+4. Concrete verbs ("espera", "envía", "descarta") instead of vague phrases
+   ("seguir con lo suyo", "pasarle un pedido").
+5. One topic per paragraph, at most six sentences.
+6. No implicit references. "Como en la lección 1" comes with what lesson 1
+   says.
+
 ## Lessons
 
 Teach in short lessons, one concept per message. Write each lesson as if the
