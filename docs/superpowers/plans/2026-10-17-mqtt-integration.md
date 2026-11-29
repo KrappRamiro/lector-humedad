@@ -14,7 +14,8 @@ SNTP, or MQTT setup fails, the display shows an error code.
 display and WiFi decisions) lives in `fak-core` and is built test-first on
 the development machine. The firmware runs its loops as boxed futures under
 one `block_on(select_array(..))`. All MQTT client calls happen on one
-dedicated `std::thread`, fed through a `std::sync::mpsc::sync_channel(8)`.
+dedicated `std::thread`, which waits on two `embassy-sync` statics: a
+`Channel` of 8 for readings and a `Signal` for `online`.
 
 **Tech Stack:** `esp-idf-svc` 0.53.0 (with `esp-idf-hal` 0.47.0 and
 `esp-idf-sys` 0.38.1, all from crates.io), ESP-IDF v6.1, `espressif/mqtt` 1.1.0, `embassy-time` 0.5.1, `embassy-sync` 0.8.0,
@@ -595,13 +596,13 @@ Mosquitto password file, per `fak-supporting`'s `README.md` (section 3,
 "Manual broker setup").
 
 **Interfaces (section 3):**
-- Produces: `pub struct MqttHandle { requests_tx: SyncSender<PublishRequest> }`;
-  private `enum PublishRequest { Online }` (the `Reading` variant arrives in
-  Task 13, with the code that builds it);
+- Produces: `pub struct MqttHandle { _private: () }`;
   `pub fn start(device_id: &DeviceId, host: &str, password: &str) -> anyhow::Result<MqttHandle>`;
   `pub fn wait_connected(timeout: embassy_time::Duration) -> anyhow::Result<()>`;
-  module-level `static CONNECTED: Signal<CriticalSectionRawMutex, ()>`;
-  private `fn mqtt_thread(client, requests_rx, device_id: DeviceId) -> !`.
+  module-level `static CONNECTED` and `static ONLINE_REQUESTED`, both
+  `Signal<CriticalSectionRawMutex, ()>`; private `fn on_event(event: EspMqttEvent<'_>)`;
+  private `fn mqtt_thread(client, device_id: DeviceId) -> !`. `READINGS` and
+  `QueuedReading` arrive in Task 13, with the code that fills them.
 - Consumes: `DeviceId`, `availability_topic`, `payload::OFFLINE`,
   `payload::online` (Task 8).
 
@@ -619,15 +620,14 @@ it.
   `esp_mqtt5_client_set_publish_property` binding exists) and that the
   component manager resolved exactly 1.1.0.
 - [ ] **Step 2:** The client configuration table from section 3.
-- [ ] **Step 3:** The event callback (three things only, section 3).
-- [ ] **Step 4:** `start`: channel, `new_cb`, thread with
-  `stack_size(6144)`. Nothing reads `MqttHandle::requests_tx` until
-  `send_reading` exists, so put
-  `#[expect(dead_code, reason = "send_reading uses it in Task 13")]` on the
-  field.
-- [ ] **Step 5:** `mqtt_thread` handling `Online`, the only request so far:
-  `online_props` leaked once, setter before every publish (with its SAFETY
-  comment), availability topic built once.
+- [ ] **Step 3:** `CONNECTED`, `ONLINE_REQUESTED`, and `on_event` (three
+  things only, section 3).
+- [ ] **Step 4:** `start`: `new_cb` with `on_event`, thread with
+  `stack_size(6144)`, returns `MqttHandle { _private: () }`.
+- [ ] **Step 5:** `mqtt_thread` handling `online`, the only work so far: a
+  loop on `block_on(ONLINE_REQUESTED.wait())` (the `select` with
+  `READINGS` arrives in Task 13), `online_props` leaked once, setter before
+  every publish (with its SAFETY comment), availability topic built once.
 - [ ] **Step 6:** `wait_connected`, with the fixed-message `map_err`.
 - [ ] **Step 7:** In `run()`, after SNTP: `mqtt::start` and
   `wait_connected(30 s)`, each with `.context`. Bind the handle as `_mqtt`
@@ -637,7 +637,8 @@ it.
   the broker credentials) on your machine: expected a retained
   `{ "state": "online", "ts": ... }`. Power the board off: after about
   45 s (keep-alive) plus 60 s (will delay), `{ "state": "offline" }`. Also
-  check: the `online` came from a `try_send` on esp-mqtt's task (open item 4).
+  check: the `online` came from `ONLINE_REQUESTED.signal(())` on esp-mqtt's
+  task (open item 4).
   Log the MQTT thread's stack high-water mark once (open item 2).
 - [ ] **Step 9: Review Focus 1.** Wrong `mqtt_password`. Expected: esp-mqtt
   logs the refusal, then restart after ~30 s with "waiting for the MQTT
@@ -654,7 +655,11 @@ it.
 - Produces: `fn MqttHandle::send_reading(&self, name: &'static str, payload: String)`
   (drop and `warn` when full); `pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle)`;
   `reading_props` with `message_expiry_interval: 180`.
-- `PublishRequest` gains `Reading { name: &'static str, payload: String }`.
+- `struct QueuedReading { name: &'static str, payload: String }` and
+  `static READINGS: Channel<CriticalSectionRawMutex, QueuedReading, 8>`.
+- `mqtt_thread` waits on
+  `block_on(select(ONLINE_REQUESTED.wait(), READINGS.receive()))`, `online`
+  first.
 - `TASK_NAMES` becomes `[&str; 4]`, with `"MQTT publish"` inserted third,
   before `"WiFi monitor"`, so the order matches section 5.
 
@@ -662,9 +667,10 @@ it.
 versus a new `Timer` each loop; why the first reading comes 60 s after start
 (section 3).
 
-- [ ] **Step 1:** The `Reading` variant and `send_reading`. Remove the
-  `#[expect(dead_code)]` from `requests_tx` and rename `_mqtt` to `mqtt`.
-- [ ] **Step 2:** The `Reading` arm of `mqtt_thread`: set `reading_props`
+- [ ] **Step 1:** `QueuedReading`, `READINGS`, and `send_reading`
+  (`READINGS.try_send`). Rename `_mqtt` to `mqtt`.
+- [ ] **Step 2:** The `select` in `mqtt_thread`, and its `Either::Second`
+  arm: set `reading_props`
   (SAFETY comment), publish QoS 1, retained, to `reading_topic(..)`. Setter
   error: log at `error` and skip. Publish error: log at `warn`.
 - [ ] **Step 3:** `publish_loop`: one `Ticker::every(60 s)`; skip gauges with

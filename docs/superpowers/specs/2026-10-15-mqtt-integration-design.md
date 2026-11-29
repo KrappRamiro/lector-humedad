@@ -275,25 +275,38 @@ holds the parts that need ESP-IDF: the client, its thread, and its callback.
 
 All MQTT client calls happen on one dedicated `std::thread`, the **MQTT
 thread**. The async side (our `block_on` executor) never calls the MQTT
-client. It only sends publish requests to the MQTT thread through a channel.
+client. It hands work to the MQTT thread through two module-level statics in
+`mqtt.rs`, one per kind of work:
+
+- `READINGS`, a bounded `embassy-sync` `Channel` of 8: the executor queues
+  readings in it.
+- `ONLINE_REQUESTED`, an `embassy-sync` `Signal`: the event callback sets it
+  on every `Connected`.
+
+`online` gets its own `Signal` because it's a state, not a stream of events:
+three `Connected` events in a row need one `online`, not three. A `Signal`
+holds at most one pending value and `signal()` can't fail, so a full
+`READINGS` can never stop the board from marking itself online.
 
 ```mermaid
 flowchart LR
     subgraph exec["Our executor thread"]
         PL["publish_loop"]
     end
-    CH[["requests channel<br/>sync_channel(8)"]]
+    CH[["READINGS<br/>Channel, 8"]]
+    SIG(["ONLINE_REQUESTED<br/>Signal"])
     subgraph mqtt["MQTT thread"]
-        PUB["set property,<br/>blocking publish"]
+        PUB["select, set property,<br/>blocking publish"]
     end
     subgraph idf["esp-mqtt's task"]
         NET["network, reconnects"]
         CB["event callback"]
     end
 
-    PL -- "try_send(Reading)" --> CH
-    CB -- "try_send(Online)" --> CH
-    CH -- "recv()" --> PUB
+    PL -- "try_send(reading)" --> CH
+    CB -- "signal(())" --> SIG
+    SIG -- "wait(), first" --> PUB
+    CH -- "receive()" --> PUB
     PUB -. "client calls wait on the API lock" .-> NET
     NET -- "Connected event" --> CB
 ```
@@ -405,30 +418,40 @@ Broker URL: `mqtt://<config::MQTT_HOST>:1883`.
 ### `mqtt::start`
 
 ```rust
+// Module-level statics in mqtt.rs, shared by the executor, the callback, and the MQTT thread.
+static CONNECTED: Signal<CriticalSectionRawMutex, ()> = Signal::new();        // read by wait_connected
+static ONLINE_REQUESTED: Signal<CriticalSectionRawMutex, ()> = Signal::new(); // read by the MQTT thread
+static READINGS: Channel<CriticalSectionRawMutex, QueuedReading, 8> = Channel::new();
+
 pub struct MqttHandle {
-    requests_tx: SyncSender<PublishRequest>,
+    _private: (), // only start() can build one
 }
 
 impl MqttHandle {
-    /// Queues a reading. If the channel is full, logs a warning and drops it.
+    /// Queues a reading. If `READINGS` is full, logs a warning and drops it.
     fn send_reading(&self, name: &'static str, payload: String);
 }
 
 pub fn start(device_id: &DeviceId, host: &str, password: &str) -> anyhow::Result<MqttHandle>;
 ```
 
-1. Creates a bounded channel with `std::sync::mpsc::sync_channel(8)`.
-2. Creates the client with `EspMqttClient::new_cb(&url, &config, on_event)`.
-   The callback gets a clone of the `SyncSender`.
-3. Spawns the MQTT thread with
-   `std::thread::Builder::new().stack_size(6144)`, moving the client, the
-   `Receiver`, and a copy of the device ID into it. The thread is never
-   joined.
-4. Returns an `MqttHandle` holding the `SyncSender`.
+1. Creates the client with `EspMqttClient::new_cb(&url, &config, on_event)`.
+   `on_event` is a plain `fn`: it captures nothing, because everything it
+   touches is a `static`.
+2. Spawns the MQTT thread with
+   `std::thread::Builder::new().stack_size(6144)`, moving the client and a
+   copy of the device ID into it. The thread is never joined.
+3. Returns an `MqttHandle`.
 
-`MqttHandle` keeps `PublishRequest` private to `mqtt.rs`: code outside the
-module can't build requests, and the "full channel means drop and warn" policy
-lives in one method.
+`MqttHandle` holds no data. It exists as proof that `start` ran: its only
+field is private, so code outside `mqtt.rs` can't build one, and
+`send_reading` can't be called before the client exists. It also keeps
+`QueuedReading` private to `mqtt.rs`, so the "full channel means drop and
+warn" policy lives in one method.
+
+`CriticalSectionRawMutex` is a real cross-task lock on ESP-IDF, so all three
+statics are safe to use from the executor, esp-mqtt's task, and the MQTT
+thread.
 
 Stack and priority:
 
@@ -440,21 +463,23 @@ Stack and priority:
   (`pthread.c:366`).
 - The thread gets the pthread default priority, 5 (`pthread/Kconfig:6`). That's
   the same as esp-mqtt's task and higher than the main task (1). That's
-  fine, because the thread is blocked in `recv()` almost all the time.
+  fine, because the thread is blocked in `block_on`, waiting for a FreeRTOS
+  task notification, almost all the time.
 
 `new_cb` starts the client immediately (`client.rs:589`), so `Connected` can
 arrive before `new_cb` returns, before the thread exists, and before setup
-calls `wait_connected`. Nothing is lost: `Signal` keeps its value until
-`wait()` takes it, and the channel buffers the `Online` request.
+calls `wait_connected`. Nothing is lost: a `Signal` keeps its value until
+`wait()` takes it, so both `CONNECTED` and `ONLINE_REQUESTED` are still set
+when their readers start waiting.
 
 ```rust
-enum PublishRequest {
-    Reading { name: &'static str, payload: String },
-    Online,
+struct QueuedReading {
+    name: &'static str,
+    payload: String,
 }
 ```
 
-Requests carry owned data (`String`), because they cross threads.
+A queued reading carries owned data (`String`), because it crosses threads.
 
 ### The event callback
 
@@ -475,30 +500,32 @@ runs the handlers immediately on the calling task (`mqtt_client.c:1267-1275`).
 
 The API lock is a recursive mutex held on both paths, so the callback is never
 called from two tasks at once. But it means the callback must never block and
-must never call the client: a blocking `send` on a full channel would make the
-MQTT thread wait on itself forever. It only does three things:
+must never call the client. A blocking wait inside the callback keeps the
+lock held, and the MQTT thread, which needs that lock for every publish, can
+end up waiting on the callback while the callback waits on the MQTT thread.
+It only does three things, none of which can block:
 
 ```rust
-// A module-level static in mqtt.rs, not a local in start(): wait_connected reads it too.
-static CONNECTED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-
-move |event: EspMqttEvent| match event.payload() {
-    EventPayload::Connected(_) => {
-        CONNECTED.signal(()); // for wait_connected
-        if requests_tx.try_send(PublishRequest::Online).is_err() {
-            log::warn!("request channel full, online not republished");
+fn on_event(event: EspMqttEvent<'_>) {
+    match event.payload() {
+        EventPayload::Connected(_) => {
+            CONNECTED.signal(());        // for wait_connected
+            ONLINE_REQUESTED.signal(()); // for the MQTT thread
         }
+        EventPayload::Disconnected => log::warn!("MQTT disconnected"),
+        EventPayload::Error(_) => log::error!("MQTT error (see esp-mqtt log above)"),
+        _ => {}
     }
-    EventPayload::Disconnected => log::warn!("MQTT disconnected"),
-    EventPayload::Error(_) => log::error!("MQTT error (see esp-mqtt log above)"),
-    _ => {}
 }
 ```
 
-- **`CONNECTED`** is an `embassy-sync` `Signal`: a single thread-safe "this
-  happened" flag, where the latest signal wins. `signal()` never blocks.
-  `CriticalSectionRawMutex` is a real cross-task lock on ESP-IDF, which is what
-  makes it safe to set from esp-mqtt's task.
+- **`Signal`** (`embassy-sync`) is a single thread-safe "this happened"
+  flag, where the latest signal wins. `signal()` never blocks and never
+  fails. Each `Signal` has one reader: `CONNECTED` is read by
+  `wait_connected`, `ONLINE_REQUESTED` by the MQTT thread. Two readers on one
+  `Signal` would steal each other's value, which is why there are two.
+- **The callback never touches `READINGS`.** Only the executor writes to it,
+  so a full channel can't affect `online`.
 - **`Online` on every `Connected`** means the board is marked online after
   every reconnect, including the first one at boot. A board marked offline by
   its Last Will during an outage gets marked online again.
@@ -509,8 +536,6 @@ move |event: EspMqttEvent| match event.payload() {
   only a marker next to it. esp-mqtt 1.1.0 also puts the reason code in the
   event (`reason_code`, `mqtt_client.h:235`), but `esp-idf-svc` 0.53.0
   doesn't expose it.
-- `try_send` returns immediately. If the channel is full, the request is
-  dropped and logged.
 
 This avoids the boot deadlock found in the first review. The built-in
 `EspAsyncMqttConnection` hands each event over with `Channel::share`
@@ -538,7 +563,10 @@ anything.
 ```rust
 use esp_idf_svc::handle::RawHandle; // for client.handle()
 
-fn mqtt_thread(mut client: EspMqttClient<'static>, requests_rx: Receiver<PublishRequest>, device_id: DeviceId) -> ! {
+use embassy_futures::select::{select, Either};
+use esp_idf_svc::hal::task::block_on;
+
+fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: DeviceId) -> ! {
     // Built once: it never changes. Reading topics are built per publish.
     let availability_topic = fak_core::topics::availability_topic(&device_id);
     // Leaked once at startup: `&'static`, so the compiler checks they outlive every use.
@@ -551,19 +579,38 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, requests_rx: Receiver<Publish
         Box::leak(Box::new(Default::default())); // expiry 0: not sent
 
     loop {
-        match requests_rx.recv() {
-            Ok(PublishRequest::Reading { name, payload }) => {
-                // set reading_props; on Err, log and skip; else publish to reading_topic(...)
-            }
-            Ok(PublishRequest::Online) => {
+        // ONLINE_REQUESTED goes first: select polls its first future first.
+        match block_on(select(ONLINE_REQUESTED.wait(), READINGS.receive())) {
+            Either::First(()) => {
                 // set online_props; on Err, log and skip; else publish
                 // fak_core::payload::online(ts) to availability_topic
             }
-            Err(_) => unreachable!("the callback holds a SyncSender for the client's lifetime"),
+            Either::Second(QueuedReading { name, payload }) => {
+                // set reading_props; on Err, log and skip; else publish to reading_topic(...)
+            }
         }
     }
 }
 ```
+
+How the wait works:
+
+- `block_on` (`esp-idf-hal` `task.rs:231-255`) polls the `select` future,
+  and when it's pending, puts the thread to sleep on a FreeRTOS task
+  notification. The waker it hands out notifies this thread's task
+  (`task.rs:950-954`), so `signal()` from esp-mqtt's task or `try_send` from
+  the executor wakes it. One task notifying another is ordinary FreeRTOS use.
+- `select` (`embassy-futures` `select.rs:62-68`) polls its first future
+  before its second. When both are ready, as after a reconnect with readings
+  queued, `online` goes out first.
+- Dropping the losing future loses nothing. `Signal::wait` is documented as
+  cancel-safe, and `Channel::receive` only removes a reading when it returns
+  `Ready` (`embassy-sync` `channel.rs:737-747`).
+- The `Notifier` behind the waker holds the thread's task handle and must not
+  outlive the thread (`task.rs:915-920`). The thread returns `!`, so it never
+  ends.
+- No `Err` arm: unlike `std::sync::mpsc`, neither a `Signal` nor a `Channel`
+  can be disconnected.
 
 Every publish is QoS 1 and retained. The `online` payload takes `ts` from
 `SystemTime::now()` when it's published.
@@ -1831,7 +1878,7 @@ decision before adapting the code.
 | 1 | The binding for `esp_mqtt5_client_set_publish_property` is generated after `CONFIG_MQTT_PROTOCOL_5=y` | Expected: `esp-idf-sys` (0.38.1, `bindings.h:426-429`) includes `mqtt5_client.h` under that option when either `ESP_IDF_COMP_MQTT_ENABLED` (ESP-IDF v5) or `ESP_IDF_COMP_ESPRESSIF__MQTT_ENABLED` (the v6 remote component) is set, and the binding structs derive `Default`. The same build is the first time `esp-idf-svc`'s `mqtt` module compiles against the esp-mqtt 1.1.0 bindings: the v6.1 builds so far had no MQTT component. `esp-idf-svc`'s CI builds it with ESP-IDF v6.0 and `"1.*"`, not v6.1. ESP-IDF v6 also turns C warnings into errors by default, including in managed components. |
 | 2 | The MQTT thread's stack high-water mark | Starts at 6144 bytes. Measure on the board and adjust. |
 | 3 | How long the MQTT thread can wait on the client's API lock | DNS (about 7 s per configured DNS server) plus up to two `network_timeout` periods (default 10 s each), so about 30 s with one DNS server. At one reading a minute, a channel of 8 is enough. Confirm on the board. |
-| 4 | `try_send`'s wakeup (std `unpark`) works when called from esp-mqtt's task, which isn't a pthread | Expected to work with ESP-IDF's pthread mutexes and condition variables; not confirmed in source. |
+| 4 | `ONLINE_REQUESTED.signal(())` from esp-mqtt's task wakes the MQTT thread | Confirmed in source: the waker notifies the MQTT thread's FreeRTOS task directly (`esp-idf-hal` 0.48.0 `task.rs:950-954`), which works from any task. Confirm on the board that `online` arrives. |
 
 Verified during reviews:
 
@@ -1908,8 +1955,9 @@ These are separate pieces of future work.
 1. **Runtime calibration through `config/desired` and `config/reported`.**
    Pieces this needs, none designed yet:
    - **Subscribing.** Only the MQTT thread can call the client, so
-     subscriptions become another `PublishRequest`-like request (the enum would
-     be renamed to something like `MqttRequest`).
+     subscribing becomes another source the MQTT thread waits on, next to
+     `ONLINE_REQUESTED` and `READINGS` (a `select3`, or a `Signal` if it's a
+     state such as "resubscribe now").
    - **Resubscribing.** With `cleanStart: false`, subscriptions survive a
      resumed session, but not a new one. The callback must request a
      resubscribe when `Connected` reports `session_present == false`.
