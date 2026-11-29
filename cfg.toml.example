@@ -3,5 +3,7 @@ wifi_ssid = "your-ssid"
 wifi_password = "your-wifi-password"
 mqtt_host = "your-mqtt-host"
 mqtt_password = "your-mqtt-password"
+# Optional. Defaults to 1883.
+# mqtt_port = 1883
 # Optional. Defaults to 0.pool.ntp.org.
 # sntp_server = "0.pool.ntp.org"

@@ -2,6 +2,7 @@ mod config;
 mod display;
 mod logging;
 mod moisture_sensor;
+mod mqtt;
 mod restart;
 mod sntp;
 mod wifi;
@@ -33,6 +34,9 @@ const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309,
 };
 
 const TASK_NAMES: [&str; 3] = ["moisture_sensor", "display", "WiFi monitor"];
+
+/// How long boot waits for the MQTT broker to accept the connection before `run` fails.
+const MQTT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long boot waits for the clock to sync before `run` fails and the device restarts.
 /// The clock synced in about 6 s on the bench; 30 s leaves room for a slow network.
@@ -76,6 +80,18 @@ fn run() -> anyhow::Result<Infallible> {
         "clock synced over SNTP: {} s since 1970 (UTC)",
         unix_time.as_secs()
     );
+
+    let mqtt_port: u16 = config::MQTT_PORT.parse().context("Parsing the MQTT port")?;
+    // TODO: change this from `_mqtt` to `mqtt` later
+    let _mqtt = mqtt::start(
+        &device_id,
+        config::MQTT_HOST,
+        mqtt_port,
+        config::MQTT_PASSWORD,
+    )
+    .context("starting the MQTT client")?;
+
+    mqtt::wait_connected(MQTT_CONNECT_TIMEOUT).context("waiting for the MQTT broker")?;
 
     // AdcDriver owns the ADC.
     // there's just one usable unit on the ESP32 C3: adc1. It is used regardless of which GPIO between 0 and 4 is used

@@ -4,7 +4,6 @@
 pub const WIFI_SSID: &str = env!("CFG_WIFI_SSID");
 pub const WIFI_PASSWORD: &str = env!("CFG_WIFI_PASSWORD");
 pub const MQTT_HOST: &str = env!("CFG_MQTT_HOST");
-//TODO remove this expect on task 12
-#[expect(dead_code, reason = "read by mqtt::start from Task 12 on")]
+pub const MQTT_PORT: &str = env!("CFG_MQTT_PORT");
 pub const MQTT_PASSWORD: &str = env!("CFG_MQTT_PASSWORD");
 pub const SNTP_SERVER: &str = env!("CFG_SNTP_SERVER");

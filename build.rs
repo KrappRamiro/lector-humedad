@@ -9,6 +9,9 @@ use std::{fs, io};
 /// The SNTP server used when `cfg.toml` doesn't set `sntp_server`.
 const DEFAULT_SNTP_SERVER: &str = "0.pool.ntp.org";
 
+/// The MQTT broker port used when `cfg.toml` doesn't set `mqtt_port`.
+const DEFAULT_MQTT_PORT: u16 = 1883;
+
 /// The whole `cfg.toml` file.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +28,7 @@ struct Config {
     wifi_ssid: String,
     wifi_password: String,
     mqtt_host: String,
+    mqtt_port: Option<u16>,
     mqtt_password: String,
     sntp_server: Option<String>,
 }
@@ -71,6 +75,11 @@ fn main() {
         .sntp_server
         .unwrap_or_else(|| DEFAULT_SNTP_SERVER.to_owned());
 
+    // `u16` already rejects negative numbers and values above 65535 while the file is parsed.
+    let mqtt_port = config.mqtt_port.unwrap_or(DEFAULT_MQTT_PORT);
+    assert!(mqtt_port != 0, "cfg.toml: `mqtt_port` can't be 0");
+    let mqtt_port = mqtt_port.to_string();
+
     let settings = [
         Setting {
             key: "wifi_ssid",
@@ -86,6 +95,11 @@ fn main() {
             key: "mqtt_host",
             value: &config.mqtt_host,
             placeholder: Some("your-mqtt-host"),
+        },
+        Setting {
+            key: "mqtt_port",
+            value: &mqtt_port,
+            placeholder: None,
         },
         Setting {
             key: "mqtt_password",
@@ -123,6 +137,12 @@ fn main() {
         println!("cargo::rustc-env={variable}={value}");
     }
 
+    // The broker URL is `mqtt://<host>:<port>`, so a scheme or a port in `mqtt_host`
+    // would build a URL that never connects.
+    assert!(
+        is_bare_host(&config.mqtt_host),
+        "cfg.toml: `mqtt_host` must be a bare hostname or IP address, without a scheme, port, path, or trailing dot"
+    );
     assert!(
         is_bare_host(&sntp_server),
         "cfg.toml: `sntp_server` must be a bare hostname or IP address, without a scheme, port, path, or trailing dot"

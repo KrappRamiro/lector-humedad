@@ -413,7 +413,8 @@ bound anyway: esp-mqtt expires queued messages after
 longer than 30 seconds, queued QoS 1 readings are dropped. That's acceptable,
 because a newer reading replaces them once the board reconnects.
 
-Broker URL: `mqtt://<config::MQTT_HOST>:1883`.
+Broker URL: `mqtt://<host>:<port>`, where the port comes from the optional
+`mqtt_port` key of `cfg.toml` (default 1883).
 
 ### `mqtt::start`
 
@@ -432,7 +433,7 @@ impl MqttHandle {
     fn send_reading(&self, name: &'static str, payload: String);
 }
 
-pub fn start(device_id: &DeviceId, host: &str, password: &str) -> anyhow::Result<MqttHandle>;
+pub fn start(device_id: &DeviceId, host: &str, port: u16, password: &str) -> anyhow::Result<MqttHandle>;
 ```
 
 1. Creates the client with `EspMqttClient::new_cb(&url, &config, on_event)`.
@@ -1348,6 +1349,8 @@ wifi_ssid = "..."
 wifi_password = "..."
 mqtt_host = "..."
 mqtt_password = "..."
+# Optional. Defaults to 1883.
+# mqtt_port = 1883
 # Optional. Defaults to 0.pool.ntp.org.
 # sntp_server = "..."
 ```
@@ -1364,6 +1367,7 @@ environment variable named `CFG_` plus the key in upper case. For example:
 pub const WIFI_SSID: &str = env!("CFG_WIFI_SSID");
 pub const WIFI_PASSWORD: &str = env!("CFG_WIFI_PASSWORD");
 pub const MQTT_HOST: &str = env!("CFG_MQTT_HOST");
+pub const MQTT_PORT: &str = env!("CFG_MQTT_PORT");
 pub const MQTT_PASSWORD: &str = env!("CFG_MQTT_PASSWORD");
 pub const SNTP_SERVER: &str = env!("CFG_SNTP_SERVER");
 ```
@@ -1374,6 +1378,11 @@ reader. `expect` fails the build once the warning is gone, so the attribute
 can't outlive its reason.
 
 - There's no `mqtt_user`, because the username is the device ID.
+- `mqtt_port` is optional. Without it, the board uses 1883, the default in
+  `build.rs` (`DEFAULT_MQTT_PORT`). `build.rs` parses it as a `u16`, which
+  rejects negative numbers and values above 65535, and fails the build on 0.
+  `config::MQTT_PORT` is a `&str`, because `env!` can only give text. `run()`
+  parses it into a `u16` with `.context(..)`, as a safety net.
 - `sntp_server` is optional. Without it, the board uses `0.pool.ntp.org`,
   the same server `EspSntp::new_default()` uses. The default lives in
   `build.rs` (`DEFAULT_SNTP_SERVER`). Set it to a hostname or an IP address
@@ -1383,13 +1392,17 @@ can't outlive its reason.
 - A committed `cfg.toml.example` shows the expected keys, with placeholders
   such as `"your-ssid"`.
 - `build.rs` parses the file with `serde` and `toml` into a `Config` struct
-  (`String` fields, `sntp_server` as `Option<String>`), with
+  (`String` fields, `sntp_server` as `Option<String>`, `mqtt_port` as
+  `Option<u16>`), with
   `#[serde(deny_unknown_fields)]` on the file and on the `[lector-humedad]`
   table. It fails the build if `cfg.toml` is missing or can't be read
   (with the I/O error), if it isn't valid TOML, if the table or a required
   key is missing, if a key is unknown (a typo such as `wifi_sid`), if a
-  value is empty or still has its placeholder, or if a value contains a line
-  break (a `cargo::` instruction ends at the line break).
+  value is empty or still has its placeholder, if a value contains a line
+  break (a `cargo::` instruction ends at the line break), or if `mqtt_host`
+  or `sntp_server` isn't a bare hostname or IP address (`is_bare_host`). A
+  scheme or a port in `mqtt_host` would build a broker URL that never
+  connects.
 - `build.rs` prints `cargo::rerun-if-changed=cfg.toml`. Editing the file
   reruns the checks, and a changed value recompiles the firmware, because
   Cargo tracks `rustc-env` values.
@@ -1537,7 +1550,10 @@ fn connect_wifi(
 }
 
 fn connect_mqtt(device_id: &DeviceId) -> anyhow::Result<MqttHandle> {
-    let mqtt = mqtt::start(device_id, config::MQTT_HOST, config::MQTT_PASSWORD)
+    let port = config::MQTT_PORT
+        .parse::<u16>()
+        .context("parsing the MQTT port")?;
+    let mqtt = mqtt::start(device_id, config::MQTT_HOST, port, config::MQTT_PASSWORD)
         .context("starting the MQTT client")?;
     mqtt::wait_connected(Duration::from_secs(30)).context("waiting for the MQTT broker")?;
     Ok(mqtt)

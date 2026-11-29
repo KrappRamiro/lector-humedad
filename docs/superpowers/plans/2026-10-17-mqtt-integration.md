@@ -586,7 +586,7 @@ value, and why `[server]` stops compiling if that value changes.
 
 ---
 
-### Task 12: MQTT connection, callback, and `online`
+### Task 12: MQTT connection, callback, and `online` (done)
 
 **Files:** Create `src/mqtt.rs`; modify `sdkconfig.defaults`, `Cargo.toml`,
 `src/main.rs`, `src/logging.rs`.
@@ -597,7 +597,7 @@ Mosquitto password file, per `fak-supporting`'s `README.md` (section 3,
 
 **Interfaces (section 3):**
 - Produces: `pub struct MqttHandle { _private: () }`;
-  `pub fn start(device_id: &DeviceId, host: &str, password: &str) -> anyhow::Result<MqttHandle>`;
+  `pub fn start(device_id: &DeviceId, host: &str, port: u16, password: &str) -> anyhow::Result<MqttHandle>`;
   `pub fn wait_connected(timeout: embassy_time::Duration) -> anyhow::Result<()>`;
   module-level `static CONNECTED` and `static ONLINE_REQUESTED`, both
   `Signal<CriticalSectionRawMutex, ()>`; private `fn on_event(event: EspMqttEvent<'_>)`;
@@ -613,37 +613,40 @@ FFI pointers and the SAFETY argument in `messageExpiry`. This is the
 heaviest task for concurrency: Claude explains each piece before you write
 it.
 
-- [ ] **Step 1:** Add the `espressif/mqtt` 1.1.0 remote component to
+- [x] **Step 1:** Add the `espressif/mqtt` 1.1.0 remote component to
   `Cargo.toml` (section 5, "Build configuration"; ESP-IDF v6 no longer ships
   esp-mqtt). `CONFIG_MQTT_PROTOCOL_5=y` in `sdkconfig.defaults`; add
   `embassy-sync` (locked at 0.8.0). Build once: confirms open item 1 (the
   `esp_mqtt5_client_set_publish_property` binding exists) and that the
   component manager resolved exactly 1.1.0.
-- [ ] **Step 2:** The client configuration table from section 3.
-- [ ] **Step 3:** `CONNECTED`, `ONLINE_REQUESTED`, and `on_event` (three
+  Added on 2026-11-29: the optional `mqtt_port` key (default 1883) in
+  `cfg.toml`, `build.rs`, `src/config.rs` and `cfg.toml.example`; `start`
+  takes the port as a `u16`.
+- [x] **Step 2:** The client configuration table from section 3.
+- [x] **Step 3:** `CONNECTED`, `ONLINE_REQUESTED`, and `on_event` (three
   things only, section 3).
-- [ ] **Step 4:** `start`: `new_cb` with `on_event`, thread with
+- [x] **Step 4:** `start`: `new_cb` with `on_event`, thread with
   `stack_size(6144)`, returns `MqttHandle { _private: () }`.
-- [ ] **Step 5:** `mqtt_thread` handling `online`, the only work so far: a
+- [x] **Step 5:** `mqtt_thread` handling `online`, the only work so far: a
   loop on `block_on(ONLINE_REQUESTED.wait())` (the `select` with
   `READINGS` arrives in Task 13), `online_props` leaked once, setter before
   every publish (with its SAFETY comment), availability topic built once.
-- [ ] **Step 6:** `wait_connected`, with the fixed-message `map_err`.
-- [ ] **Step 7:** In `run()`, after SNTP: `mqtt::start` and
+- [x] **Step 6:** `wait_connected`, with the fixed-message `map_err`.
+- [x] **Step 7:** In `run()`, after SNTP: `mqtt::start` and
   `wait_connected(30 s)`, each with `.context`. Bind the handle as `_mqtt`
   until Task 13 uses it (a plain `mqtt` is an unused variable, and a bare
   `_` would drop the handle at once).
-- [ ] **Step 8: Board.** With `mosquitto_sub -v -t 'fak/v1/devices/#'` (and
+- [x] **Step 8: Board.** With `mosquitto_sub -v -t 'fak/v1/devices/#'` (and
   the broker credentials) on your machine: expected a retained
   `{ "state": "online", "ts": ... }`. Power the board off: after about
   45 s (keep-alive) plus 60 s (will delay), `{ "state": "offline" }`. Also
   check: the `online` came from `ONLINE_REQUESTED.signal(())` on esp-mqtt's
   task (open item 4).
   Log the MQTT thread's stack high-water mark once (open item 2).
-- [ ] **Step 9: Review Focus 1.** Wrong `mqtt_password`. Expected: esp-mqtt
+- [x] **Step 9: Review Focus 1.** Wrong `mqtt_password`. Expected: esp-mqtt
   logs the refusal, then restart after ~30 s with "waiting for the MQTT
   broker". Restore.
-- [ ] **Step 10:** Gate, review, commit: `feat: connect to MQTT and publish availability`.
+- [x] **Step 10:** Gate, review, commit: `feat: connect to MQTT and publish availability`.
 
 ---
 
