@@ -650,7 +650,7 @@ it.
 
 ---
 
-### Task 13: Publishing readings
+### Task 13: Publishing readings (done)
 
 **Files:** Modify `src/mqtt.rs`, `src/main.rs`.
 
@@ -670,29 +670,29 @@ it.
 versus a new `Timer` each loop; why the first reading comes 60 s after start
 (section 3).
 
-- [ ] **Step 1:** `QueuedReading`, `READINGS`, and `send_reading`
+- [x] **Step 1:** `QueuedReading`, `READINGS`, and `send_reading`
   (`READINGS.try_send`). Rename `_mqtt` to `mqtt`.
-- [ ] **Step 2:** The `select` in `mqtt_thread`, and its `Either::Second`
+- [x] **Step 2:** The `select` in `mqtt_thread`, and its `Either::Second`
   arm: set `reading_props`
   (SAFETY comment), publish QoS 1, retained, to `reading_topic(..)`. Setter
   error: log at `error` and skip. Publish error: log at `warn`.
-- [ ] **Step 3:** `publish_loop`: one `Ticker::every(60 s)`; skip gauges with
+- [x] **Step 3:** `publish_loop`: one `Ticker::every(60 s)`; skip gauges with
   `None`; `payload::reading(&reading)`.
-- [ ] **Step 4:** `let gauges: [&dyn Gauge; 1] = [&moisture_gauge];` and the
+- [x] **Step 4:** `let gauges: [&dyn Gauge; 1] = [&moisture_gauge];` and the
   publish task, inserted third in the task array, the same position as its
   name in `TASK_NAMES`. The boot sequence now matches section 5 except for
   the error codes (display first, `setup_network`), which arrive in Task 14.
-- [ ] **Step 5: Board.** Expected: about 60 s after boot, a retained message
+- [x] **Step 5: Board.** Expected: about 60 s after boot, a retained message
   on `.../readings/moisture-01` like `{ "value": 43, "ts": ... }`, then one per
   minute.
-- [ ] **Step 6: Expiry.** Power the board off. Expected: the retained reading
+- [x] **Step 6: Expiry.** Power the board off. Expected: the retained reading
   disappears from the broker within 180 s of its last publish.
-- [ ] **Step 7: Review Focus 2.** Stop the broker for 3 minutes, then start
+- [x] **Step 7: Review Focus 2.** Stop the broker for 3 minutes, then start
   it. Expected: `warn` lines but no restart; display keeps updating;
   `online` again on reconnect; readings resume. Note the longest gap in the
   sensor's debug lines (open item 3: how long the MQTT thread waited on the
   API lock, which must not stall the other tasks).
-- [ ] **Step 8:** Update section 7 of the spec with what Tasks 12 and 13
+- [x] **Step 8:** Update section 7 of the spec with what Tasks 12 and 13
   measured (items 1 to 4), then gate, review, commit:
   `feat: publish moisture readings over MQTT`.
 

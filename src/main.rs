@@ -19,7 +19,7 @@ use esp_idf_svc::{
     hal::{adc::oneshot::AdcDriver, gpio::PinDriver, peripherals::Peripherals, task::block_on},
     wifi::WifiDeviceId,
 };
-use fak_core::{moisture::Calibration, topics::DeviceId};
+use fak_core::{gauge::Gauge, moisture::Calibration, topics::DeviceId};
 use std::{
     convert::Infallible,
     pin::Pin,
@@ -33,7 +33,7 @@ const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309,
     Err(_) => panic!("Moisture sensor 01: dry reading must be above wet reading"),
 };
 
-const TASK_NAMES: [&str; 3] = ["moisture_sensor", "display", "WiFi monitor"];
+const TASK_NAMES: [&str; 4] = ["moisture_sensor", "display", "MQTT publish", "WiFi monitor"];
 
 /// How long boot waits for the MQTT broker to accept the connection before `run` fails.
 const MQTT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -82,8 +82,7 @@ fn run() -> anyhow::Result<Infallible> {
     );
 
     let mqtt_port: u16 = config::MQTT_PORT.parse().context("Parsing the MQTT port")?;
-    // TODO: change this from `_mqtt` to `mqtt` later
-    let _mqtt = mqtt::start(
+    let mqtt = mqtt::start(
         &device_id,
         config::MQTT_HOST,
         mqtt_port,
@@ -115,6 +114,7 @@ fn run() -> anyhow::Result<Infallible> {
         Duration::from_millis(100),
     )
     .context("creating the moisture sensor")?;
+    let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
 
     let tm1637_clk = PinDriver::output(peripherals.pins.gpio5)
         .context("setting GPIO5 as output for TM1637 CLK")?;
@@ -131,9 +131,10 @@ fn run() -> anyhow::Result<Infallible> {
 
     // The tasks never end. If one does, it's a bug.
     // If you add more tasks, please modify TASK_NAMES too
-    let tasks: [Pin<Box<dyn Future<Output = ()> + '_>>; 3] = [
+    let tasks: [Pin<Box<dyn Future<Output = ()> + '_>>; 4] = [
         Box::pin(moisture_sensor.run(&moisture_gauge)),
         Box::pin(display::display_loop(&moisture_gauge, &mut screen)),
+        Box::pin(mqtt::publish_loop(&gauges, &mqtt)),
         Box::pin(wifi::monitor(&mut wifi_driver)),
     ];
     let ((), index) = block_on(select_array(tasks));

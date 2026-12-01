@@ -1896,6 +1896,34 @@ decision before adapting the code.
 | 3 | How long the MQTT thread can wait on the client's API lock | DNS (about 7 s per configured DNS server) plus up to two `network_timeout` periods (default 10 s each), so about 30 s with one DNS server. At one reading a minute, a channel of 8 is enough. Confirm on the board. |
 | 4 | `ONLINE_REQUESTED.signal(())` from esp-mqtt's task wakes the MQTT thread | Confirmed in source: the waker notifies the MQTT thread's FreeRTOS task directly (`esp-idf-hal` 0.48.0 `task.rs:950-954`), which works from any task. Confirm on the board that `online` arrives. |
 
+Measured on the board while doing Tasks 12 and 13 (2026-11-30):
+
+- Item 1: the binding is generated and the firmware compiles and connects
+  with `CONFIG_MQTT_PROTOCOL_5=y`.
+- Item 2: not measured yet. The stack is still 6144 bytes.
+- Item 3: with the broker down for 347 s (connection refused, not a DNS
+  failure), `client.publish` returned at once every time. The readings were
+  logged exactly 10.000 s apart for the whole outage, so neither the MQTT
+  thread nor the executor stalled. The DNS and `network_timeout` worst case
+  was not exercised.
+- Item 4: `online` arrives on every connect, including the reconnect after the
+  outage.
+- No restart during the outage. After the broker came back, `online` was
+  published first and the readings resumed.
+- `published reading` in the log means "queued in the esp-mqtt outbox", not
+  "delivered". While disconnected, `publish` queues the message and returns
+  `Ok`, so `READINGS_CHANNEL` never filled.
+- The outbox keeps a message for `MQTT_OUTBOX_EXPIRED_TIMEOUT_MS` (30 s). After
+  the 347 s outage only 8 readings reached the broker, the oldest from 28 s
+  before the reconnect. Keeping readings through a long outage needs a store
+  of its own, such as internal flash. That is not designed yet, and the
+  drop-on-full `TODO`s in `mqtt.rs` mark the place.
+- After the reconnect the broker delivered duplicates and out of order
+  readings (`ts` 206 three times, 226 before 216). QoS 1 allows duplicates.
+  The cause was not verified. It is harmless on a retained topic, where the
+  newest message wins, but a consumer that keeps history must drop duplicates
+  by `ts`.
+
 Verified during reviews:
 
 - `AdcChannelDriver::read()` takes `&mut self` and returns millivolts.
