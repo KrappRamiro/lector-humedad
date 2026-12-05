@@ -68,6 +68,22 @@ is checked in `build.rs` with an `assert!`, so it fails on the build machine.
 2. **Display** — TM1637-driven 4-digit 7-segment module. TM1637 uses its
    own 2-wire CLK/DIO protocol, not I2C, don't reach for the I2C driver for this.
 
+## Local MQTT broker
+
+When developing locally, the broker is the Mosquitto service of the
+`fak-supporting` stack (`../../fak-supporting`, absolute path
+`/home/krapp/dev/fak/fak-supporting`). Derive broker facts from there
+instead of asking:
+
+- Port, users and config: `docker-compose.yml` (port 1883, WebSocket 9001),
+  `config/mosquitto.conf` and the `Justfile` recipes (`just mqtt-user
+  <device-id>` creates a user). Its `README.md` explains the setup.
+- `mqtt_password` in `cfg.toml` must equal the password given to
+  `just mqtt-user`.
+- `mqtt_host` is the LAN IP of the machine running that stack, on the same
+  WiFi network the device joins. It changes when the WiFi network changes, so
+  check it whenever `wifi_ssid` changes.
+
 ## Learning resources
 
 - TM1637 library examples: https://github.com/JadKHaddad/tm1637/blob/main/examples/esp32/4-digits/src/bin/main.rs
@@ -99,3 +115,18 @@ is checked in `build.rs` with an `assert!`, so it fails on the build machine.
     component's source for esp-mqtt.
   - Rate limit: 40 requests per hour, 200 per day. Search for the specific
     question instead of browsing with it.
+
+## Traps and practices
+
+### Debugging on the device
+
+- A dark display does not mean a display bug. `run()` in `main.rs` starts
+  WiFi, SNTP and MQTT before it initializes the TM1637, so a WiFi or broker
+  failure restarts the device before the display ever lights. Read the serial
+  log first: `espflash reset -p /dev/ttyACM1`, then `cat /dev/ttyACM1` with a
+  `timeout`.
+- `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash without
+  it.
+- MQTT `select() timeout` while the broker answers on the PC itself means the
+  PC firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`),
+  not a firmware bug.
