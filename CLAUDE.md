@@ -137,3 +137,6 @@ instead of asking:
   read the serial log, find the LAN IP), do it instead of asking "do you
   want me to". Ask only for things that need the user's `sudo` or are
   destructive.
+- When switching WiFi networks in `cfg.toml`, comment out the previous
+  network (`ssid`, password, `mqtt_host`) instead of deleting it. The user
+  moves between networks.
