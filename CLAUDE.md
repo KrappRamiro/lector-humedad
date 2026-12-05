@@ -130,3 +130,10 @@ instead of asking:
 - MQTT `select() timeout` while the broker answers on the PC itself means the
   PC firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`),
   not a firmware bug.
+
+### Working style
+
+- When the next step is clear and reversible (edit `cfg.toml`, build, flash,
+  read the serial log, find the LAN IP), do it instead of asking "do you
+  want me to". Ask only for things that need the user's `sudo` or are
+  destructive.
