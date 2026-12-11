@@ -133,6 +133,8 @@ instead of asking:
 
 ### Working style
 
+- When a lesson moves existing code, keep every error path: an `?` replaced by
+  `if let Ok` drops the error silently. Compare each `?` before and after.
 - When a problem may come from the editor, read its config in
   `~/dev/krappvim` and verify the cause. Don't offer a guess.
 - When the next step is clear and reversible (edit `cfg.toml`, build, flash,
