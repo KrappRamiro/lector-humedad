@@ -33,6 +33,9 @@ impl Draw for TM1637Screen {
             Readout::On => "  On",
             Readout::Off => " OFF",
             Readout::NoReading => "----",
+            Readout::Fault(fault) => {
+                return self.0.options().str(&fault.to_string()).display().await;
+            }
         };
         self.0.options().str(word).display().await
     }

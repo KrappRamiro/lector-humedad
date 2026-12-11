@@ -120,11 +120,11 @@ instead of asking:
 
 ### Debugging on the device
 
-- A dark display does not mean a display bug. `run()` in `main.rs` starts
-  WiFi, SNTP and MQTT before it initializes the TM1637, so a WiFi or broker
-  failure restarts the device before the display ever lights. Read the serial
-  log first: `espflash reset -p /dev/ttyACM1`, then `cat /dev/ttyACM1` with a
-  `timeout`.
+- `run()` in `main.rs` initializes the TM1637 before the network, so a WiFi,
+  SNTP or MQTT failure shows `E-01`, `E-02` or `E-03`. A display that stays
+  dark points to a failure before or during display init, or to wiring or
+  power. For the cause, read the serial log: `espflash reset -p /dev/ttyACM1`,
+  then `cat /dev/ttyACM1` with a `timeout`.
 - `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash without
   it.
 - MQTT `select() timeout` while the broker answers on the PC itself means the

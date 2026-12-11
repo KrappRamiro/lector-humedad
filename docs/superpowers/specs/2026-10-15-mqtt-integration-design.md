@@ -1474,7 +1474,7 @@ struct Network {
 }
 
 /// A network setup failure: the code to show, and the cause to log.
-struct SetupError {
+struct SetupFailure {
     fault: Fault,
     source: anyhow::Error,
 }
@@ -1489,13 +1489,13 @@ fn run() -> anyhow::Result<Infallible> {
     let mut screen = block_on(display::TM1637Screen::init(tm1637))
         .map_err(|e| anyhow::anyhow!("{e:?}"))
         .context("initializing the display")?;
-    show_or_warn(&mut screen, Readout::NoReading); // dashes while the network comes up
+    show_on_display(&mut screen, Readout::NoReading); // dashes while the network comes up
 
     // 2. The network, in order. A failure shows its code and restarts from here.
     let mut network = match setup_network(peripherals.modem, sysloop) {
         Ok(network) => network,
-        Err(SetupError { fault, source }) => {
-            show_or_warn(&mut screen, Readout::Fault(fault));
+        Err(SetupFailure { fault, source }) => {
+            show_on_display(&mut screen, Readout::Fault(fault));
             // Not `return Err(..)`: returning would drop `screen` and release its pins.
             restart::fail_and_restart(&source.context(format!("setup failed with code {fault}")));
         }
@@ -1526,14 +1526,14 @@ fn run() -> anyhow::Result<Infallible> {
 
 /// Connects WiFi, syncs the clock, and connects MQTT, in that order. Tags a
 /// failure with the `Fault` of the step that failed.
-fn setup_network(modem: Modem<'static>, sysloop: EspSystemEventLoop) -> Result<Network, SetupError> {
+fn setup_network(modem: Modem<'static>, sysloop: EspSystemEventLoop) -> Result<Network, SetupFailure> {
     let (wifi, device_id) = connect_wifi(modem, sysloop)
-        .map_err(|source| SetupError { fault: Fault::Wifi, source })?;
+        .map_err(|source| SetupFailure { fault: Fault::Wifi, source })?;
     let sntp = sntp::sync(config::SNTP_SERVER, Duration::from_secs(30))
         .context("syncing time over SNTP")
-        .map_err(|source| SetupError { fault: Fault::Sntp, source })?;
+        .map_err(|source| SetupFailure { fault: Fault::Sntp, source })?;
     let mqtt = connect_mqtt(&device_id)
-        .map_err(|source| SetupError { fault: Fault::Mqtt, source })?;
+        .map_err(|source| SetupFailure { fault: Fault::Mqtt, source })?;
     Ok(Network { wifi, mqtt, _sntp: sntp })
 }
 
@@ -1561,7 +1561,7 @@ fn connect_mqtt(device_id: &DeviceId) -> anyhow::Result<MqttHandle> {
 
 /// Draws `readout` now, outside the display task. A failed write is only
 /// logged: it must not replace the error that setup is about to report.
-fn show_or_warn(screen: &mut display::TM1637Screen, readout: Readout<i16>) {
+fn show_on_display(screen: &mut display::TM1637Screen, readout: Readout<i16>) {
     if let Err(e) = block_on(screen.show(readout)) {
         log::warn!("failed to write to display: {e:?}");
     }
@@ -1578,13 +1578,13 @@ Notes on the error codes:
   `TM1637Screen::init` and for each `show`, so setup stays ordinary
   top-to-bottom code and needs no `async`.
 - `setup_network` groups the three network steps. Each step returns
-  `anyhow::Result`, and `map_err` wraps a failure in a `SetupError` that
-  carries the step's `Fault`. The closure `|source| SetupError { fault:
+  `anyhow::Result`, and `map_err` wraps a failure in a `SetupFailure` that
+  carries the step's `Fault`. The closure `|source| SetupFailure { fault:
   Fault::Wifi, source }` takes the `anyhow::Error` and builds the struct;
   `source` alone is shorthand for `source: source`.
-- `SetupError` is a plain struct that doesn't implement `std::error::Error`.
+- `SetupFailure` is a plain struct that doesn't implement `std::error::Error`.
   It travels one level, from `setup_network` to the `match` in `run()`,
-  which takes it apart with the pattern `Err(SetupError { fault, source })`.
+  which takes it apart with the pattern `Err(SetupFailure { fault, source })`.
   This follows the rule in section 6: the caller branches on which step
   failed, so the failure has a type, not just a message.
 - On a failure, `run()` shows the code, adds one more context line to the
@@ -1805,7 +1805,7 @@ prints ESP-IDF's panic output and reboots right away, skipping
 |---|---|---|---|
 | Setup (`run()`, before the tasks start) | Any | `?` up to `main()`, then `fail_and_restart` | `error`, from `fail_and_restart` |
 | Setup, inside `setup_network` | WiFi, SNTP, or MQTT | The display shows `E-01`, `E-02`, or `E-03`, then `run()` calls `fail_and_restart` | `error`, with the code in the chain |
-| Setup, `show_or_warn` | Write to TM1637 | Setup carries on | `warn` |
+| Setup, `show_on_display` | Write to TM1637 | Setup carries on | `warn` |
 | Build time | Invalid `MOISTURE_SENSOR_01_CALIBRATION` | The firmware doesn't compile | Compiler error |
 | `run()`, after the tasks start | A task ends (a bug) | `select_array` returns, then `fail_and_restart` | `error`, naming the task |
 | `MoistureSensor::run` | ADC read or clock | Gauge set to `None`, retried next interval | `warn` on the first failure, `info` on recovery |

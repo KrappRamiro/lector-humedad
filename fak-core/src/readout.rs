@@ -1,4 +1,7 @@
-use crate::gauge::{Reading, Value};
+use crate::{
+    fault::Fault,
+    gauge::{Reading, Value},
+};
 
 /// Readout is the logical representation of what a screen can show.
 /// - `Number`: Represents a number of type N that can be shown
@@ -7,6 +10,7 @@ use crate::gauge::{Reading, Value};
 /// - `On`: Represents a boolean true state
 /// - `Off`: Represents a boolean false state
 /// - `NoReading`: Represents that there is no data to show on the screen
+/// - `Fault`: Represents a setup failure, shown as its error code (for example, `E-01`)
 ///
 /// The function `readout_for` is the one responsible for creating Readouts
 /// It is not recommendable to create readouts manually. Why? Because if you had a 4 digit screen and wanted to create a Readout for the number `12345`, `readout_for` would return `TooHigh`, _as it should_. But if you made the mistake of making `Readout::Number(12345)` manually, no one could stop you
@@ -18,6 +22,7 @@ pub enum Readout<N> {
     On,
     Off,
     NoReading,
+    Fault(Fault),
 }
 
 /// Screens that can show numbers (like a TM1637 screen) will implement this Trait.

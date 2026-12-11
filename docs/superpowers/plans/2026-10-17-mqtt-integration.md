@@ -710,11 +710,11 @@ versus a new `Timer` each loop; why the first reading comes 60 s after start
   `impl fmt::Display for Fault` (`E-01`, `E-02`, `E-03`), and a new variant
   `Readout::Fault(Fault)`.
 - Produces in `main.rs`: `struct Network { wifi, mqtt, _sntp }`,
-  `struct SetupError { fault: Fault, source: anyhow::Error }`,
-  `fn setup_network(modem, sysloop) -> Result<Network, SetupError>`,
+  `struct SetupFailure { fault: Fault, source: anyhow::Error }`,
+  `fn setup_network(modem, sysloop) -> Result<Network, SetupFailure>`,
   `fn connect_wifi(..) -> anyhow::Result<(EspWifi<'static>, DeviceId)>`,
   `fn connect_mqtt(&DeviceId) -> anyhow::Result<MqttHandle>`, and
-  `fn show_or_warn(screen: &mut display::TM1637Screen, readout: Readout<i16>)`.
+  `fn show_on_display(screen: &mut display::TM1637Screen, readout: Readout<i16>)`.
 - Consumes: everything `run()` set up in Tasks 6, 9, 11, 12, and 13.
 
 **Concepts first:** an enum as the list of valid codes; `match` without a
@@ -725,13 +725,13 @@ builds a struct, and field shorthand; destructuring a struct in a `match`
 pattern; `block_on` outside the task array; borrowing two fields of one
 struct separately; why a failed display write is logged and not propagated.
 
-**Questions:** Why does `SetupError` not need to implement
+**Questions:** Why does `SetupFailure` not need to implement
 `std::error::Error`? What would the display show for a fault with code 100,
 and what stops that today? Why does the failure arm in `run()` call
 `fail_and_restart` and not `return Err(..)`, and what would happen to the
 display's pins if it returned?
 
-- [ ] **Step 1: Failing tests** in `fak-core/src/fault.rs`:
+- [x] **Step 1: Failing tests** in `fak-core/src/fault.rs`:
 
   | Test | Assertion |
   |---|---|
@@ -742,18 +742,18 @@ display's pins if it returned?
   | `sntp_displays_as_e_02` | `Fault::Sntp.to_string() == "E-02"` |
   | `mqtt_displays_as_e_03` | `Fault::Mqtt.to_string() == "E-03"` |
 
-- [ ] **Step 2:** `cargo test-core`: fails to compile.
-- [ ] **Step 3: Implement** `Fault`, `code`, and `Display`; register the
+- [x] **Step 2:** `cargo test-core`: fails to compile.
+- [x] **Step 3: Implement** `Fault`, `code`, and `Display`; register the
   module in `lib.rs`. `cargo test-core`: passes.
-- [ ] **Step 4: `Readout::Fault(Fault)`.** Add the variant and update the
+- [x] **Step 4: `Readout::Fault(Fault)`.** Add the variant and update the
   doc comment on `Readout` (section 4). `cargo test-core` still passes:
   `readout_for` matches on `Value`, so it doesn't change. Then
   `cargo build`. Expected: E0004 in `TM1637Screen::show`, naming the missing
   `Fault(_)` pattern.
-- [ ] **Step 5: Draw it.** The new arm of `show` draws
+- [x] **Step 5: Draw it.** The new arm of `show` draws
   `options().str(&fault.to_string())`. `cargo build` passes.
-- [ ] **Step 6: Restructure `run()`** to the boot sequence in section 5:
-  display first, then `show_or_warn(&mut screen, Readout::NoReading)`, then
+- [x] **Step 6: Restructure `run()`** to the boot sequence in section 5:
+  display first, then `show_on_display(&mut screen, Readout::NoReading)`, then
   `setup_network` with its `match` (the failure arm shows the code and calls
   `fail_and_restart` itself, so `screen` isn't dropped), then the sensor,
   then the tasks. Move
