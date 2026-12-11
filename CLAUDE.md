@@ -133,6 +133,8 @@ instead of asking:
 
 ### Working style
 
+- When a problem may come from the editor, read its config in
+  `~/dev/krappvim` and verify the cause. Don't offer a guess.
 - When the next step is clear and reversible (edit `cfg.toml`, build, flash,
   read the serial log, find the LAN IP), do it instead of asking "do you
   want me to". Ask only for things that need the user's `sudo` or are
