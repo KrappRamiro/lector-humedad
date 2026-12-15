@@ -6,6 +6,15 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# Since ESP-IDF v6.0 the MQTT client (esp-mqtt) is no longer bundled with ESP-IDF.
+# It is a separate component in Espressif's registry, so the build has to download it.
+# Without this, esp-idf-svc has no MQTT to link against.
+# esp-idf-sys reads extra_components from the root package and from each of its direct dependencies,
+# so it lives here, in the crate that holds the MQTT code from Task 8 of the fak-esp plan on, and must not also stay in the root manifest
+# (docs/superpowers/specs/2026-12-11-fak-esp-design.md, section 5).
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/mqtt", version = "1.1.0" }
+
 [dependencies]
 embassy-time.workspace = true
 esp-idf-svc.workspace = true

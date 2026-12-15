@@ -116,6 +116,12 @@ asking.
   without it.
 - MQTT `select() timeout` while the broker answers on the PC means the PC
   firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
+- An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
+  after a forced rerun (`touch sdkconfig.defaults`) is not a stale file:
+  esp-idf-sys rewrites it only when its contents change and deletes it
+  when no `extra_components` entry is found. Check the contents, not the
+  date. Old `esp-idf-sys/<hash>` dirs also linger; the one whose `out/`
+  has new files is the active one.
 
 ### Working style
 

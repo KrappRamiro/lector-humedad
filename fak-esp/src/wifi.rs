@@ -90,7 +90,7 @@ pub enum WifiError {
     /// The link stayed down for [`DOWN_LIMIT`], so [`monitor`] gave up.
     #[error("WiFi was down for {secs} s")]
     LinkDown {
-        /// How long the link was down, in seconds.
+        /// The limit the outage reached, in seconds ([`DOWN_LIMIT`]).
         secs: u64,
     },
 }
@@ -158,9 +158,15 @@ pub fn connect(
         match result {
             Ok(()) => break,
             Err(e) if attempt < MAX_CONNECT_ATTEMPTS => {
+                // The variant's own message speaks of the last attempt, so name the step here.
+                let step = if matches!(e, WifiError::IpAddress { .. }) {
+                    "waiting for an IP address"
+                } else {
+                    "associating with the network"
+                };
                 let cause =
                     std::error::Error::source(&e).map_or_else(String::new, |s| format!(": {s}"));
-                log::warn!("WiFi attempt {attempt} failed: {e}{cause}");
+                log::warn!("WiFi attempt {attempt} failed while {step}{cause}");
                 // Leaves the driver in a clean "not connected" state for the next attempt.
                 // This could help if, for example, wait_netif_up failed leaving us associated with the router, but without any IP
                 // A failed disconnect must not end the retry loop, so log it and keep going.
