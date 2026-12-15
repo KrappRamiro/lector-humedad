@@ -20,6 +20,7 @@ use esp_idf_svc::{
         adc::oneshot::AdcDriver, gpio::PinDriver, modem::Modem, peripherals::Peripherals,
         task::block_on,
     },
+    nvs::EspDefaultNvsPartition,
     sntp::EspSntp,
     wifi::{EspWifi, WifiDeviceId},
 };
@@ -70,7 +71,13 @@ fn connect_wifi(
     modem: Modem<'static>,
     sysloop: EspSystemEventLoop,
 ) -> anyhow::Result<(EspWifi<'static>, DeviceId)> {
-    let wifi = wifi::connect(config::WIFI_SSID, config::WIFI_PASSWORD, modem, sysloop)
+    // NVS holds the RF calibration data that the WiFi driver reads.
+    let nvs = EspDefaultNvsPartition::take().context("taking the default NVS partition")?;
+    let credentials = fak_esp::wifi::Credentials {
+        ssid: config::WIFI_SSID,
+        password: config::WIFI_PASSWORD,
+    };
+    let wifi = fak_esp::wifi::connect(credentials, modem, sysloop, Some(nvs))
         .context("connecting to WiFi")?;
     let mac = wifi
         .get_mac(WifiDeviceId::Sta)
@@ -160,7 +167,6 @@ fn run() -> anyhow::Result<Infallible> {
     show_on_display(&mut screen, Readout::NoReading);
 
     let sysloop = EspSystemEventLoop::take().context("taking the system event loop")?;
-
     // NEVER DROP `network` !!!
     // It holds the WiFi driver, the SNTP client and the MQTT handle
     let mut network = match setup_network(peripherals.modem, sysloop) {

@@ -3,3 +3,4 @@
 pub mod logging;
 pub mod restart;
 pub mod sntp;
+pub mod wifi;
