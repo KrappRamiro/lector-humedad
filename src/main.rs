@@ -96,7 +96,8 @@ fn connect_mqtt(device_id: &DeviceId) -> anyhow::Result<mqtt::MqttHandle> {
     let port: u16 = config::MQTT_PORT.parse().context("Parsing the MQTT port")?;
     let mqtt = mqtt::start(device_id, config::MQTT_HOST, port, config::MQTT_PASSWORD)
         .context("starting the MQTT client")?;
-    mqtt::wait_connected(MQTT_CONNECT_TIMEOUT).context("waiting for the MQTT broker")?;
+    mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
+        .context("waiting for the MQTT broker")?;
     Ok(mqtt)
 }
 

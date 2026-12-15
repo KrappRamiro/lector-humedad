@@ -20,17 +20,6 @@ use fak_core::topics::{availability_topic, reading_topic};
 use fak_core::{payload, topics::DeviceId};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Raised when the client connects.
-/// Read by `wait_connected`, which main's `run()` calls once during boot.
-/// It blocks the setup until the first connection, or fails after 30 seconds.
-/// Nothing resets it, so `wait_connected` only answers "did it connect at least once".
-static CONNECTED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-
-/// Raised when the client connects.
-/// Read by the MQTT thread in its loop.
-/// After every Connected, including reconnects, it publishes online.
-static ONLINE_REQUESTED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-
 /// A reading waiting to be published by the MQTT thread.
 /// `payload` is the JSON body, already built by `payload::reading`.
 struct QueuedReading {
@@ -38,18 +27,41 @@ struct QueuedReading {
     payload: String,
 }
 
-/// Readings go from the publish task to the MQTT thread through this queue.
-/// It holds 8 readings. When it is full, `send_reading` drops the new one.
-// TODO: dropping is temporary. Readings that cannot be sent must go to flash.
-static READINGS_CHANNEL: Channel<CriticalSectionRawMutex, QueuedReading, 8> = Channel::new();
+/// State that one client shares between its event callback, its thread, and its handle.
+/// `start` builds one per client and leaks it, so each client has its own signals and queue.
+struct Shared {
+    /// Raised when the client connects.
+    /// Read by `MqttHandle::wait_connected`, which main's `run()` calls once during boot.
+    /// It blocks the setup until the first connection, or fails after 30 seconds.
+    /// Nothing resets it, so `wait_connected` only answers "did it connect at least once".
+    connected: Signal<CriticalSectionRawMutex, ()>,
+    /// Raised when the client connects.
+    /// Read by the MQTT thread in its loop.
+    /// After every Connected, including reconnects, it publishes online.
+    online_requested: Signal<CriticalSectionRawMutex, ()>,
+    /// Readings go from the publish task to the MQTT thread through this queue.
+    /// It holds 8 readings. When it is full, `send_reading` drops the new one.
+    // TODO: dropping is temporary. Readings that cannot be sent must go to flash.
+    readings: Channel<CriticalSectionRawMutex, QueuedReading, 8>,
+}
+
+impl Shared {
+    const fn new() -> Self {
+        Self {
+            connected: Signal::new(),
+            online_requested: Signal::new(),
+            readings: Channel::new(),
+        }
+    }
+}
 
 // `EspMqttClient::new_cb` requires `FnMut(EspMqttEvent)`, so the event is taken by value.
 #[allow(clippy::needless_pass_by_value)]
-fn on_event(event: EspMqttEvent<'_>) {
+fn on_event(shared: &Shared, event: EspMqttEvent<'_>) {
     match event.payload() {
         EventPayload::Connected(_) => {
-            CONNECTED.signal(());
-            ONLINE_REQUESTED.signal(());
+            shared.connected.signal(());
+            shared.online_requested.signal(());
         }
         EventPayload::Disconnected => log::warn!("MQTT disconnected"),
         EventPayload::Error(_) => log::error!("MQTT error! See esp-mqtt log above"),
@@ -84,24 +96,35 @@ fn client_config<'a>(
     }
 }
 
-/// Proof that `start` ran. Its private field means that only `start` can build a `MqttHandle`
+/// The handle of a started client.
+/// Its private field means that only `start` can build a `MqttHandle`.
 pub struct MqttHandle {
-    _private: (),
+    shared: &'static Shared,
 }
 
 impl MqttHandle {
     /// Queues a reading for the MQTT thread. It never waits.
     /// If the queue is full, it drops the reading and logs a warning.
     // TODO: replace the drop with persisting the reading to flash.
-    // `&self` is the proof that `start` ran, even though the queue is a static.
-    #[allow(clippy::unused_self)]
     pub fn send_reading(&self, name: &'static str, payload: String) {
-        if READINGS_CHANNEL
+        if self
+            .shared
+            .readings
             .try_send(QueuedReading { name, payload })
             .is_err()
         {
             log::warn!("readings queue full, dropping the reading of {name}");
         }
+    }
+
+    /// Blocks until the broker accepts the connection, or fails after `timeout`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the client hasn't connected within `timeout`.
+    pub fn wait_connected(&self, timeout: embassy_time::Duration) -> anyhow::Result<()> {
+        block_on(with_timeout(timeout, self.shared.connected.wait()))
+            .map_err(|_| anyhow::anyhow!("MQTT connect timeout"))
     }
 }
 
@@ -116,7 +139,11 @@ pub fn start(
     log::info!("connecting to the MQTT broker at {url}");
     let availability = availability_topic(device_id);
     let config = client_config(device_id, password, &availability);
-    let client = EspMqttClient::new_cb(&url, &config, on_event).context("Creating MQTT client")?;
+    // One `Shared` per client, leaked to get a `&'static`.
+    // `start` runs once per boot and the thread runs forever, so nothing would ever free it.
+    let shared: &'static Shared = Box::leak(Box::new(Shared::new()));
+    let client = EspMqttClient::new_cb(&url, &config, move |event| on_event(shared, event))
+        .context("Creating MQTT client")?;
 
     let thread_device_id = device_id.clone();
     // TODO: supervise this thread. It drops the JoinHandle, so if the thread panics the client
@@ -124,15 +151,10 @@ pub fn start(
     // Runtime faults are parked for now (see the plan's open items).
     std::thread::Builder::new()
         .stack_size(6144)
-        .spawn(move || mqtt_thread(client, &thread_device_id))
+        .spawn(move || mqtt_thread(client, &thread_device_id, shared))
         .context("Spawning MQTT thread")?;
 
-    Ok(MqttHandle { _private: () })
-}
-
-pub fn wait_connected(timeout: embassy_time::Duration) -> anyhow::Result<()> {
-    block_on(with_timeout(timeout, CONNECTED.wait()))
-        .map_err(|_| anyhow::anyhow!("MQTT connect timeout"))
+    Ok(MqttHandle { shared })
 }
 
 /// Every 60 seconds, queues the latest reading of each gauge.
@@ -151,7 +173,7 @@ pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle) {
 }
 
 /// El thread que maneja toda la interaccion con el broker MQTT.
-fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId) -> ! {
+fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared: &Shared) -> ! {
     let availability = availability_topic(device_id);
     // EspMqttClient::publish todavia no tiene la posibilidad de enviar propiedades de MQTT 5, asi que hay que hacerlo a manopla
     let online_props: &'static esp_mqtt5_publish_property_config_t =
@@ -163,7 +185,10 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId) -> ! {
         }));
 
     loop {
-        match block_on(select(ONLINE_REQUESTED.wait(), READINGS_CHANNEL.receive())) {
+        match block_on(select(
+            shared.online_requested.wait(),
+            shared.readings.receive(),
+        )) {
             Either::First(()) => {
                 let ts = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -194,7 +219,7 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId) -> ! {
                         // The pause keeps a persistent failure from spinning this loop.
                         log::warn!("online failed, retrying in 1 s: {e:#}");
                         FreeRtos::delay_ms(1000);
-                        ONLINE_REQUESTED.signal(());
+                        shared.online_requested.signal(());
                     }
                 }
             }

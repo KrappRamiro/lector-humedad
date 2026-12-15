@@ -97,6 +97,10 @@ pub enum WifiError {
 
 /// Connects to the given WiFi network and waits until it has an IP address.
 ///
+/// `nvs` stores the RF calibration data, so later boots skip the full calibration.
+/// With `None`, the driver runs a full calibration on every boot.
+/// See <https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32c3/api-guides/RF_calibration.html>
+///
 /// # Errors
 ///
 /// Returns the [`WifiError`] variant of the step that failed.
@@ -106,8 +110,6 @@ pub fn connect(
     sysloop: EspSystemEventLoop, // es un handle al event loop de ESP IDF. A diferencia de Modem, se puede clonar para obtener otro handle
     nvs: Option<EspDefaultNvsPartition>,
 ) -> Result<EspWifi<'static>, WifiError> {
-    // NVS RF calibration
-    // See https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32c3/api-guides/RF_calibration.html
     // driver wifi
     // EspWifi es una capa de Rust que se encarga de llamar a las funciones de C que interactuan con el hardware de Wifi.
     // Estas funciones de C publican sus eventos en el event loop (EspSystemEventLoop).
@@ -156,7 +158,9 @@ pub fn connect(
         match result {
             Ok(()) => break,
             Err(e) if attempt < MAX_CONNECT_ATTEMPTS => {
-                log::warn!("WiFi attempt {attempt} failed: {e:?}");
+                let cause =
+                    std::error::Error::source(&e).map_or_else(String::new, |s| format!(": {s}"));
+                log::warn!("WiFi attempt {attempt} failed: {e}{cause}");
                 // Leaves the driver in a clean "not connected" state for the next attempt.
                 // This could help if, for example, wait_netif_up failed leaving us associated with the router, but without any IP
                 // A failed disconnect must not end the retry loop, so log it and keep going.
