@@ -691,6 +691,11 @@ dependencies = [
 [[package]]
 name = "fak-esp"
 version = "0.1.0"
+dependencies = [
+ "esp-idf-svc",
+ "log",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "fastrand"

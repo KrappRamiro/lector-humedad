@@ -3,10 +3,8 @@
 
 mod config;
 mod display;
-mod logging;
 mod moisture_sensor;
 mod mqtt;
-mod restart;
 mod sntp;
 mod wifi;
 
@@ -29,6 +27,7 @@ use esp_idf_svc::{
 use fak_core::{
     fault::Fault, gauge::Gauge, moisture::Calibration, readout::Readout, topics::DeviceId,
 };
+use fak_esp::{logging, restart};
 use std::{
     convert::Infallible,
     pin::Pin,
@@ -43,6 +42,19 @@ const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309,
 };
 
 const TASK_NAMES: [&str; 4] = ["moisture_sensor", "display", "MQTT publish", "WiFi monitor"];
+
+/// Modules of this binary that print Debug-level logs.
+/// Everything else prints only warnings and errors (`CONFIG_LOG_DEFAULT_LEVEL_WARN` in
+/// `sdkconfig.defaults`), so a new module has to be added here to show its `info` and `debug` logs.
+/// ESP-IDF matches tags exactly, so `lector_humedad` does not cover submodules.
+const DEBUG_TARGETS: &[&str] = &[
+    "lector_humedad",
+    "lector_humedad::display",
+    //"lector_humedad::moisture_sensor",
+    "lector_humedad::mqtt",
+    "lector_humedad::wifi",
+    "lector_humedad::sntp",
+];
 
 /// How long boot waits for the MQTT broker to accept the connection before `run` fails.
 const MQTT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -140,7 +152,9 @@ fn setup_network(
 }
 
 fn run() -> anyhow::Result<Infallible> {
-    logging::init().context("initializing logging")?;
+    logging::install();
+    logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied())
+        .context("setting debug log targets")?;
 
     log::info!("Welcome to lector humedad!");
     log::info!("MQTT host: {}", config::MQTT_HOST);

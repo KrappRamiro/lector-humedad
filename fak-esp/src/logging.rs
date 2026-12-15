@@ -1,0 +1,58 @@
+//! Logger setup for the device.
+
+use esp_idf_svc::log::EspIdfLogFilter;
+use esp_idf_svc::sys::EspError;
+use log::LevelFilter;
+use thiserror::Error;
+
+/// Modules of this crate that will print debug logs
+pub const MODULES: &[&str] = &["fak_esp::restart"];
+
+// Log levels are global ESP-IDF state: `set_target_level` calls `esp_log_level_set`,
+// so this filter controls the logger that `install` registers, even though it is a separate value.
+// ESP-IDF keeps a pointer to each tag it registers, and the filter owns those C strings,
+// so it must live for the whole program.
+static FILTER: EspIdfLogFilter = EspIdfLogFilter::new();
+
+/// a failure while setting a log level
+#[derive(Debug, Error)]
+pub enum LoggingError {
+    /// ESP-IDF rejected the level of one target.
+    #[error("can't set the debug level of log target `{log_target}`")]
+    SetLevel {
+        /// The log target that failed.
+        log_target: String,
+        /// The error ESP-IDF returned.
+        #[source]
+        source: EspError,
+    },
+}
+
+/// Installs the logger.
+/// Call it once, BEFORE anything logs.
+///
+/// # Panics
+///
+/// Panics if a logger is already installed, for example on a second call.
+pub fn install() {
+    esp_idf_svc::log::init_from_esp_idf();
+}
+
+/// Sets every target in `targets` to Debug level.
+///
+/// # Errors
+///
+/// Returns [`LoggingError::SetLevel`] for the first target ESP-IDF rejects.
+pub fn set_debug_targets<'a>(
+    targets: impl IntoIterator<Item = &'a str>,
+) -> Result<(), LoggingError> {
+    for target in targets {
+        FILTER
+            .set_target_level(target, LevelFilter::Debug)
+            .map_err(|source| LoggingError::SetLevel {
+                log_target: target.to_owned(),
+                source,
+            })?;
+    }
+    Ok(())
+}

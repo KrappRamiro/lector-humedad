@@ -8,8 +8,7 @@ use esp_idf_svc::{
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
 use fak_core::link::{Action, DOWN_LIMIT, LinkMonitor};
-
-use crate::restart;
+use fak_esp::restart;
 
 /// Maximum transmit power, in units of 0.25 dBm. The driver rounds it down to a
 /// supported step: 30 falls in `[28, 33]`, which gives 28, so 7 dBm
