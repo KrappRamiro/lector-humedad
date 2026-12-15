@@ -32,8 +32,7 @@ established technical terms (callback, thread, channel, sender, receiver,
 broker) in English.
 
 Lesson prose follows rules adapted from ASD-STE100 (Simplified Technical
-English). Use paragraphs, not bullet lists. The only lists are the step map
-in "Where we are" and the Insight block.
+English). Use short paragraphs, not bullet lists.
 
 1. One idea per sentence. At most 20 words in instructions and 25 in
    explanations.
@@ -52,35 +51,29 @@ in "Where we are" and the Insight block.
 
 One lesson covers one plan step, and one message holds one lesson. The
 lesson teaches only the concepts that step needs; the plan's concept list
-is an index, not a lesson order. Write each lesson as if the user had no
-context: they come back to this project after days away.
+is an index, not a lesson order.
 
-0. **Where we are.** Open with the goal of the current task, and a numbered
-   map of its steps marking which one this lesson covers. Then two short
-   labeled paragraphs: **The problem** (what goes wrong, or what's
-   missing, without this piece) and **What we need** (what the piece must do,
-   in plain words, before any code). Name any placeholder code the lesson
-   will replace.
-1. **The concepts.** Explain the concepts the step needs in a few
-   paragraphs, with an analogy or a small diagram when it helps. Don't define Rust basics the user already
-   knows: structs, enums, `Option`, `impl` blocks and methods, traits, `if`
-   and `match`. Define everything else the first time it appears (for
-   example, embedded and ESP-IDF terms, or a less common Rust feature such as
-   a `#[must_use]` attribute or `saturating_sub`) instead of assuming it.
-2. **The code.** Always show the complete code of the step, and explain each
-   part. The user types it; Claude never edits the project's files for it.
-3. **Insight (optional).** When the piece shows something about how this
-   codebase, the crate, or ESP-IDF is designed, add a short block:
+**Short is the rule.** The user skips long text. Prose outside code blocks
+stays under about 120 words. Cut anything the user doesn't need to type
+this step's code. A lesson has exactly these five parts, in this order:
 
-   > **Insight**
-   > - One to three bullets on why things are shaped this way: a design
-   >   choice in this project, an ESP-IDF or esp-rs pattern, a Rust idiom
-   >   the piece relies on.
+1. **Title**, one line: `**Task N · Step M de K: <what it does>**`.
+2. **Purpose**, at most three sentences: what this step adds and why it's
+   needed. Write it so it makes sense after days away.
+3. **Concepto**, at most five sentences, only what the code uses. Don't
+   define Rust basics the user knows (structs, enums, `Option`, `impl`,
+   traits, `if`, `match`). Define embedded, ESP-IDF and less common Rust
+   terms the first time they appear.
+4. **Código**: the complete code of the step, with the file it goes in.
+   Short `#` or `//` comments in the code replace prose explanations. The
+   user types it; Claude never edits the project's files for it.
+5. **Check**: the command to run and what it must show. Then one line:
+   `Siguiente: Step M+1, <name>.`
 
-   Keep it about the code and its design, never about the user. Skip it when
-   there's nothing worth saying; don't pad it.
-4. **Hand-off.** Ask the user to type the code and report back. Say in one
-   line what the next step is, and wait for the user before moving on.
+Never add a status preamble (handoff read, git log, plan size) unless
+something is wrong. No step map, no Problem/What-we-need paragraphs, no
+Insight block, no closing summary. When the user asks "why", answer that
+question only, briefly.
 
 When the user reports back, Claude reads what they typed, compares it with
 the lesson's code, and runs the step's check itself (build, clippy, test).
