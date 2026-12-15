@@ -128,7 +128,10 @@ impl MqttHandle {
     }
 }
 
-/// Creates the MQTT client
+/// Creates the MQTT client and the thread that publishes for it.
+///
+/// Each call leaks one small `Shared` struct, because the thread that uses it runs forever.
+/// Call it once per boot.
 pub fn start(
     device_id: &DeviceId,
     host: &str,
