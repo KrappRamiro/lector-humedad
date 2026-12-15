@@ -1,9 +1,6 @@
 # Workspace Split Implementation Plan
 
-> **How this plan is executed:** the project owner writes all the code.
-> Claude acts as a mentor: before each task it explains the task's concepts,
-> answers questions, and after each task it reviews the owner's diff. Claude
-> does not write the code. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** done on 2026-10-20. The checkboxes below weren't ticked while
 the work was done. The gate has since become `devenv test --no-tui` (see the
@@ -71,7 +68,7 @@ Conditions no test in this plan exercises, most likely first:
 - Produces: a workspace member named `fak-core`, imported as `fak_core`; the
   command `cargo test-core`.
 
-**Concepts first (Claude explains):**
+**Concepts:**
 - What a workspace is: one `Cargo.lock` and one `target/` shared by several
   crates. Which manifest sections only work at the root (`[patch]`,
   `[profile]`).
@@ -85,10 +82,6 @@ Conditions no test in this plan exercises, most likely first:
 
 **Read first:** spec sections 1 to 3; the Cargo book pages "Workspaces" and
 "Configuration" (`[alias]`).
-
-**Questions to answer before writing:**
-- Why does the root stay a package instead of becoming a virtual workspace?
-- If `fak-core` had `harness = false` too, what would `cargo test-core` do?
 
 - [ ] **Step 1: Edit the root `Cargo.toml`.** Add `[workspace]` with
   `members = ["fak-core"]` and `[workspace.package]` with
@@ -129,7 +122,7 @@ Conditions no test in this plan exercises, most likely first:
   `pub fn fak_core::moisture::percent_moisture_from_reading(raw_reading: u16, dry_reading: u16, wet_reading: u16) -> u16`,
   unchanged except for `pub`.
 
-**Concepts first (Claude explains):**
+**Concepts:**
 - Modules versus crates; `pub mod`; how `use fak_core::moisture::...` finds
   the item; why `-` becomes `_`.
 - Privacy is per module: what `pub`, `pub(crate)`, and private mean across
@@ -139,12 +132,6 @@ Conditions no test in this plan exercises, most likely first:
 - A "pure move" commit: why reviewers like "move" and "change" apart.
 
 **Read first:** workspace spec section 4 ("What moves in this change").
-
-**Questions to answer before writing:**
-- After the move, which file decides the calibration values, and which file
-  only does arithmetic?
-- The test module needs `DRY_READING` and `WET_READING`. Why do they get
-  their own copies instead of importing the firmware's?
 
 - [ ] **Step 1: Run the tests before moving anything.** `cargo test-core`
   still shows 0 tests. This is the "before" picture.
@@ -189,7 +176,7 @@ Conditions no test in this plan exercises, most likely first:
 **Interfaces:**
 - Consumes: the `test-core` alias and the committed `Cargo.lock`.
 
-**Concepts first (Claude explains):**
+**Concepts:**
 - How the existing workflow's matrix turns into `cargo <command> <args>`.
 - What `--locked` does, and why it only makes sense once `Cargo.lock` is
   committed.

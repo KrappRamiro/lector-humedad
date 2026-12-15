@@ -1,9 +1,6 @@
 # MQTT Integration Implementation Plan
 
-> **How this plan is executed:** the project owner writes all the code.
-> Claude acts as a mentor: before each task it explains the task's concepts,
-> answers questions, and after each task it reviews the owner's diff. Claude
-> does not write the code. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The board connects to WiFi, syncs its clock, and publishes its
 moisture reading to the `fak` MQTT broker every 60 seconds, with
@@ -136,9 +133,6 @@ deriving `Display` and `Error` with `thiserror`; `u32::from` and `u8::try_from`;
 `# Errors` and `# Panics` doc sections; tests that return `Result` so `?`
 works inside them; doc examples as tests.
 
-**Questions:** Why can't `percent` divide by zero? What would happen at build
-time if `MOISTURE_SENSOR_01_CALIBRATION` used `new(780, 2309)`?
-
 - [x] **Step 1: Write the failing tests** in `fak-core/src/moisture.rs`.
   Tests return `Result<(), CalibrationError>` and build with
   `Calibration::new(2309, 780)?`:
@@ -225,11 +219,6 @@ compares with `DRAWABLE_RANGE.end()` for `Ok` but with zero for `Err`; the blank
 `TryFrom` with `Error = Infallible`; why the bounds are -999 and 9999
 (section 4).
 
-**Questions:** Why does a failed `try_from` mean the value is outside the
-range, and how does its sign say which side? Why can't the test screen
-`FixtureTenToTwenty` use `Number = i16` and still cover every arm? What can still go
-wrong with `Readout::<i16>::Number(12345)`, and what stops it today?
-
 - [x] **Step 1: Failing tests** (any `ts`). Two test-only screens in the test
   module: `FixtureFourDigits` (`Number = i16`, `DRAWABLE_RANGE = FOUR_DIGITS`) and
   `FixtureTenToTwenty` (`Number = u8`, `DRAWABLE_RANGE = 10..=20`).
@@ -306,10 +295,6 @@ compatible; the orphan rule and the newtype around the driver; a
 constructor that does the setup (`TM1637Screen::init`) so an uninitialized
 screen can't exist.
 
-**Questions:** Why does `run` take `&mut self` but `display_loop` only
-`&dyn Gauge`? What does `select_array` return? What keeps `TASK_NAMES[index]`
-in bounds, and which part of that does the compiler not check?
-
 - [x] **Step 1: `Sample` and `MoistureGauge`.** `latest()` maps a sample to
   `Reading { value: Value::from(percent), ts }`.
 - [x] **Step 2: `sample()`.** Averages 30 `read()` calls in a `u32`, computes
@@ -368,10 +353,6 @@ in bounds, and which part of that does the compiler not check?
 `Result` here; `anyhow::Context` and error chains; `{e}` versus `{e:#}` versus
 `{e:?}`; ESP-IDF's exact-match log tags (section 6); log or propagate, not
 both.
-
-**Questions:** Without `.context`, what would the log say if
-`AdcDriver::new` failed? Why would a module missing from `DEBUG_TARGETS` log
-less, never more?
 
 - [x] **Step 1:** `restart.rs`.
 - [x] **Step 2:** `logging.rs`; delete the two `set_target_level` calls from
@@ -724,12 +705,6 @@ compiler list every `match` to fix (E0004); `map_err` with a closure that
 builds a struct, and field shorthand; destructuring a struct in a `match`
 pattern; `block_on` outside the task array; borrowing two fields of one
 struct separately; why a failed display write is logged and not propagated.
-
-**Questions:** Why does `SetupFailure` not need to implement
-`std::error::Error`? What would the display show for a fault with code 100,
-and what stops that today? Why does the failure arm in `run()` call
-`fail_and_restart` and not `return Err(..)`, and what would happen to the
-display's pins if it returned?
 
 - [x] **Step 1: Failing tests** in `fak-core/src/fault.rs`:
 
