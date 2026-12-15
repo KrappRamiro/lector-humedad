@@ -1,3 +1,5 @@
+//! What a screen shows for a reading, and the rule that picks it.
+
 use crate::{
     fault::Fault,
     gauge::{Reading, Value},
@@ -16,12 +18,19 @@ use crate::{
 /// It is not recommendable to create readouts manually. Why? Because if you had a 4 digit screen and wanted to create a Readout for the number `12345`, `readout_for` would return `TooHigh`, _as it should_. But if you made the mistake of making `Readout::Number(12345)` manually, no one could stop you
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Readout<N> {
+    /// A number that fits on the screen.
     Number(N),
+    /// The number is above what the screen can draw.
     TooHigh,
+    /// The number is below what the screen can draw.
     TooLow,
+    /// A boolean reading that is true.
     On,
+    /// A boolean reading that is false.
     Off,
+    /// There is no reading yet.
     NoReading,
+    /// A setup failure, shown as its error code.
     Fault(Fault),
 }
 
@@ -43,6 +52,7 @@ pub trait NumericScreen {
     /// Number must be a primitive integer type (like u8, i16, i32)
     /// Do not try to use `NonZero` numbers
     type Number: TryFrom<i32> + PartialOrd + Copy;
+    /// The smallest and largest number the screen can draw, both included.
     const DRAWABLE_RANGE: std::ops::RangeInclusive<Self::Number>;
 }
 

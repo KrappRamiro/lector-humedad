@@ -1,17 +1,28 @@
-// In this file, `mv` means millivolt.
-// The moisture sensor returns a reading in millivolts, which the hardware ADC translates to a numeric value
+//! Turns the moisture sensor's voltage into a percentage.
+//!
+//! In this file, `mv` means millivolt.
+//! The moisture sensor returns a reading in millivolts, which the hardware ADC translates to a numeric value
 use thiserror::Error;
 
+/// The dry and wet readings of one sensor, used as the two ends of its scale.
 #[derive(Debug, PartialEq, Clone, Copy, Eq)]
 pub struct Calibration {
     dry_mv: u16,
     wet_mv: u16,
 }
 
+/// Why a [`Calibration`] could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum CalibrationError {
+    /// The dry reading was not above the wet one. A capacitive sensor gives a
+    /// lower voltage the wetter it is.
     #[error("dry reading ({dry_mv} mV) must be above wet reading ({wet_mv} mV)")]
-    DryNotAboveWet { dry_mv: u16, wet_mv: u16 },
+    DryNotAboveWet {
+        /// The dry reading that was passed, in millivolts.
+        dry_mv: u16,
+        /// The wet reading that was passed, in millivolts.
+        wet_mv: u16,
+    },
 }
 
 impl Calibration {

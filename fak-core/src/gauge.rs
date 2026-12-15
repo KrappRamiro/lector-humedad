@@ -1,6 +1,11 @@
+//! What a sensor measures and how the rest of the code reads it.
+
+/// The value of one measurement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Value {
+    /// A whole number, such as a moisture percentage.
     Integer(i32),
+    /// An on or off state.
     Bool(bool),
 }
 
@@ -19,6 +24,7 @@ impl From<bool> for Value {
 /// What will be published into `readings/<name>`
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reading {
+    /// What the sensor measured.
     pub value: Value,
     /// Unix seconds, taken when the hardware sensor was read
     pub ts: u64,

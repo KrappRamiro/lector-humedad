@@ -1,3 +1,6 @@
+//! Firmware for the moisture reader: reads the sensor, shows the value on the
+//! display and publishes it over MQTT.
+
 mod config;
 mod display;
 mod logging;

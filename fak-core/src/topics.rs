@@ -1,3 +1,5 @@
+//! The device ID and the MQTT topics built from it.
+
 use core::fmt::Display;
 use core::fmt::Write;
 
@@ -8,6 +10,7 @@ use core::fmt::Write;
 pub struct DeviceId(String);
 
 impl DeviceId {
+    /// Builds the ID from the 6 bytes of a MAC address, for example `a1b2c3d4e5f6`.
     #[must_use]
     pub fn from_mac(mac: [u8; 6]) -> Self {
         let mut id = String::with_capacity(12);

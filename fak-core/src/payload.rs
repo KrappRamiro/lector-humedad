@@ -1,3 +1,5 @@
+//! The JSON bodies the device publishes over MQTT.
+
 use crate::gauge::{Reading, Value};
 
 /// Last Will payload, published by the broker when the device disconnects abruptly without saying goodbye.

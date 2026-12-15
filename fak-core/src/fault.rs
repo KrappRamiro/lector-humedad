@@ -1,10 +1,15 @@
+//! Setup failures and the error code each one shows on the display.
+
 use std::fmt::{self};
 
 /// A failure during network setup, shown on the display as `E-0n`, where n is the fault code
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
+    /// The device could not join the WiFi network.
     Wifi,
+    /// The clock could not be synced over SNTP.
     Sntp,
+    /// The device could not connect to the MQTT broker.
     Mqtt,
 }
 
