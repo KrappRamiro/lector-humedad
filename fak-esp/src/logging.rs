@@ -6,12 +6,11 @@ use log::LevelFilter;
 use thiserror::Error;
 
 /// Modules of this crate that will print debug logs
-pub const MODULES: &[&str] = &["fak_esp::restart"];
+pub const MODULES: &[&str] = &["fak_esp::restart", "fak_esp::sntp"];
 
 // Log levels are global ESP-IDF state: `set_target_level` calls `esp_log_level_set`,
 // so this filter controls the logger that `install` registers, even though it is a separate value.
-// ESP-IDF keeps a pointer to each tag it registers, and the filter owns those C strings,
-// so it must live for the whole program.
+// The filter caches the C string of each target, so it needs a home that lives for the whole program.
 static FILTER: EspIdfLogFilter = EspIdfLogFilter::new();
 
 /// a failure while setting a log level

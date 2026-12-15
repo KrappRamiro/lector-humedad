@@ -2,3 +2,4 @@
 //! Tiene WiFi, SNTP, MQTT y todo el interfaseo con el hardware
 pub mod logging;
 pub mod restart;
+pub mod sntp;

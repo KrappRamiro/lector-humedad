@@ -5,7 +5,6 @@ mod config;
 mod display;
 mod moisture_sensor;
 mod mqtt;
-mod sntp;
 mod wifi;
 
 use crate::{
@@ -27,12 +26,8 @@ use esp_idf_svc::{
 use fak_core::{
     fault::Fault, gauge::Gauge, moisture::Calibration, readout::Readout, topics::DeviceId,
 };
-use fak_esp::{logging, restart};
-use std::{
-    convert::Infallible,
-    pin::Pin,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use fak_esp::{logging, restart, sntp};
+use std::{convert::Infallible, pin::Pin};
 use tm1637_embedded_hal::{Brightness, TM1637Builder};
 
 // TODO: This calibration should instead be capable of being modified on runtime via MQTT, and not a const
@@ -53,7 +48,6 @@ const DEBUG_TARGETS: &[&str] = &[
     //"lector_humedad::moisture_sensor",
     "lector_humedad::mqtt",
     "lector_humedad::wifi",
-    "lector_humedad::sntp",
 ];
 
 /// How long boot waits for the MQTT broker to accept the connection before `run` fails.
@@ -120,24 +114,10 @@ fn setup_network(
         source,
     })?;
 
-    let sntp = sntp::sync(config::SNTP_SERVER, SNTP_SYNC_TIMEOUT)
-        .context("syncing time over SNTP")
-        .map_err(|source| SetupFailure {
-            fault: Fault::Sntp,
-            source,
-        })?;
-
-    let unix_time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .context("reading the system clock")
-        .map_err(|source| SetupFailure {
-            fault: Fault::Sntp,
-            source,
-        })?;
-    log::info!(
-        "clock synced over SNTP: {} s since 1970 (UTC)",
-        unix_time.as_secs()
-    );
+    let sntp = sntp::sync(config::SNTP_SERVER, SNTP_SYNC_TIMEOUT).map_err(|e| SetupFailure {
+        fault: Fault::Sntp,
+        source: e.into(),
+    })?;
 
     let mqtt = connect_mqtt(&device_id).map_err(|source| SetupFailure {
         fault: Fault::Mqtt,

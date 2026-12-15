@@ -692,6 +692,7 @@ dependencies = [
 name = "fak-esp"
 version = "0.1.0"
 dependencies = [
+ "embassy-time",
  "esp-idf-svc",
  "log",
  "thiserror 2.0.21",
