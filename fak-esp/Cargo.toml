@@ -1,0 +1,12 @@
+[package]
+name = "fak-esp"  # Se importa como fak_esp
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -689,6 +689,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fak-esp"
+version = "0.1.0"
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -986,6 +990,7 @@ dependencies = [
  "embuild",
  "esp-idf-svc",
  "fak-core",
+ "fak-esp",
  "log",
  "serde",
  "tm1637-embedded-hal",

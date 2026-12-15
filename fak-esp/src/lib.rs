@@ -1,0 +1,2 @@
+//! Código reutilizable para los ESP32 con esp-idf
+//! Tiene WiFi, SNTP, MQTT y todo el interfaseo con el hardware
