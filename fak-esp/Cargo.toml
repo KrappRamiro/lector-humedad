@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 embassy-time.workspace = true
 esp-idf-svc.workspace = true
+fak-core = { path = "../fak-core" }
 log.workspace = true
 thiserror.workspace = true
 

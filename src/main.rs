@@ -5,7 +5,6 @@ mod config;
 mod display;
 mod moisture_sensor;
 mod mqtt;
-mod wifi;
 
 use crate::{
     display::{Draw, TM1637Screen},
@@ -27,7 +26,7 @@ use esp_idf_svc::{
 use fak_core::{
     fault::Fault, gauge::Gauge, moisture::Calibration, readout::Readout, topics::DeviceId,
 };
-use fak_esp::{logging, restart, sntp};
+use fak_esp::{logging, restart, sntp, wifi};
 use std::{convert::Infallible, pin::Pin};
 use tm1637_embedded_hal::{Brightness, TM1637Builder};
 
@@ -48,7 +47,6 @@ const DEBUG_TARGETS: &[&str] = &[
     "lector_humedad::display",
     //"lector_humedad::moisture_sensor",
     "lector_humedad::mqtt",
-    "lector_humedad::wifi",
 ];
 
 /// How long boot waits for the MQTT broker to accept the connection before `run` fails.
@@ -73,18 +71,24 @@ fn connect_wifi(
 ) -> anyhow::Result<(EspWifi<'static>, DeviceId)> {
     // NVS holds the RF calibration data that the WiFi driver reads.
     let nvs = EspDefaultNvsPartition::take().context("taking the default NVS partition")?;
-    let credentials = fak_esp::wifi::Credentials {
+    let credentials = wifi::Credentials {
         ssid: config::WIFI_SSID,
         password: config::WIFI_PASSWORD,
     };
-    let wifi = fak_esp::wifi::connect(credentials, modem, sysloop, Some(nvs))
-        .context("connecting to WiFi")?;
+    let wifi =
+        wifi::connect(credentials, modem, sysloop, Some(nvs)).context("connecting to WiFi")?;
     let mac = wifi
         .get_mac(WifiDeviceId::Sta)
         .context("reading the WiFi station MAC address")?;
     let device_id = DeviceId::from_mac(mac);
     log::info!("device id: {device_id}");
     Ok((wifi, device_id))
+}
+
+/// Runs the WiFi monitor, and restarts the device if the link stays down too long.
+async fn wifi_task(wifi: &mut EspWifi<'static>) {
+    let Err(e) = wifi::monitor(wifi).await;
+    restart::fail_and_restart(&anyhow::Error::new(e));
 }
 
 /// Starts the MQTT client and waits for the broker to accept the connection.
@@ -123,7 +127,7 @@ fn setup_network(
 
     let sntp = sntp::sync(config::SNTP_SERVER, SNTP_SYNC_TIMEOUT).map_err(|e| SetupFailure {
         fault: Fault::Sntp,
-        source: e.into(),
+        source: anyhow::Error::new(e).context("syncing time over SNTP"),
     })?;
 
     let mqtt = connect_mqtt(&device_id).map_err(|source| SetupFailure {
@@ -207,7 +211,7 @@ fn run() -> anyhow::Result<Infallible> {
         Box::pin(moisture_sensor.run(&moisture_gauge)),
         Box::pin(display::display_loop(&moisture_gauge, &mut screen)),
         Box::pin(mqtt::publish_loop(&gauges, &network.mqtt)),
-        Box::pin(wifi::monitor(&mut network.wifi)),
+        Box::pin(wifi_task(&mut network.wifi)),
     ];
     let ((), index) = block_on(select_array(tasks));
 
