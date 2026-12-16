@@ -204,6 +204,8 @@ asking.
 
 ### Working style
 
+- A fact about a module or component (pull-ups on a board, a buzzer's resonance) needs a source, like the API claims in Work rules.
+  Without one, leave it out of docs, comments and upstream issues; cite the data sheet with version, page and section.
 - When a check finds something to fix in code or docs, fix it in the same session.
   Don't defer it to a later request; only replies posted to GitHub wait for the user.
 - When a change moves existing code, keep every error path: an `?` replaced
