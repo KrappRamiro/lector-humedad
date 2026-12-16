@@ -102,8 +102,12 @@ fn main() {
 
     // Peripherals::take() , using a singleton, makes sure you dont try to interact with a pin in two different pieces of code
     // The display needs its pins from here, so this failure can only be logged.
-    let peripherals = Peripherals::take()
-        .unwrap_or_else(|e| fail_early(Fault::Boot(BootFault::Peripherals), e.into()));
+    let peripherals = Peripherals::take().unwrap_or_else(|e| {
+        fail_early(
+            Fault::Boot(BootFault::Peripherals),
+            anyhow::Error::new(e).context("taking the peripherals"),
+        )
+    });
 
     // Set up the display as early as possible, so later failures can show their code.
     let mut screen = block_on(Tm1637Screen::new(
@@ -125,11 +129,21 @@ fn main() {
     log::info!("MQTT host: {}", config::MQTT_HOST);
     log::info!("WiFi SSID: {}", config::WIFI_SSID);
 
-    let sysloop = EspSystemEventLoop::take()
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Boot(BootFault::EventLoop), e.into()));
+    let sysloop = EspSystemEventLoop::take().unwrap_or_else(|e| {
+        fail(
+            &mut screen,
+            Fault::Boot(BootFault::EventLoop),
+            anyhow::Error::new(e).context("taking the system event loop"),
+        )
+    });
     // NVS holds the RF calibration data that the WiFi driver reads.
-    let nvs = EspDefaultNvsPartition::take()
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Boot(BootFault::Nvs), e.into()));
+    let nvs = EspDefaultNvsPartition::take().unwrap_or_else(|e| {
+        fail(
+            &mut screen,
+            Fault::Boot(BootFault::Nvs),
+            anyhow::Error::new(e).context("taking the default NVS partition"),
+        )
+    });
     // NEVER DROP `network` !!!
     // It holds the WiFi driver, the SNTP client and the MQTT handle
     let mut network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
@@ -139,8 +153,13 @@ fn main() {
     // there's just one usable unit on the ESP32 C3: adc1. It is used regardless of which GPIO between 0 and 4 is used
     // adc2 does exist, but its usage its not recommended,
     // see https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32c3/03-errata-description/index.html
-    let adc1 = AdcDriver::new(peripherals.adc1)
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Hardware(HardwareFault::Adc1), e.into()));
+    let adc1 = AdcDriver::new(peripherals.adc1).unwrap_or_else(|e| {
+        fail(
+            &mut screen,
+            Fault::Hardware(HardwareFault::Adc1),
+            anyhow::Error::new(e).context("creating the ADC1 driver"),
+        )
+    });
 
     // When choosing pins, remember:
     // - GPIO 0-4   --> ADC pins
