@@ -2,7 +2,7 @@
 //!
 //! The crate holds the parts that every device needs:
 //!
-//! - [`restart`]: logs why a failure happened and restarts the device, showing the code first with [`restart::fail`] once the display is up.
+//! - [`restart`]: logs why a failure happened and restarts the device, after showing the code and sounding it in Morse with [`restart::fail`].
 //! - [`logging`]: installs the logger and sets the level of each module.
 //! - [`adc`]: creates the ADC1 driver that analog sensors share.
 //! - [`wifi`]: joins a WiFi network and watches the link.
@@ -10,7 +10,7 @@
 //! - [`mqtt`]: connects to a broker, publishes readings and receives commands.
 //! - [`network`]: brings up WiFi, SNTP and MQTT in order.
 //! - [`display`]: the [`Draw`](display::Draw) trait and the display loop.
-//! - `display::tm1637` and `moisture`: the two feature-gated modules, see below.
+//! - `display::tm1637`, `moisture` and `buzzer`: the feature-gated modules, see below.
 //!
 //! A sensor stores its readings in a [`fak_core::gauge::LatestGauge`], which the display loop and [`mqtt::publish_loop`] read.
 //!
@@ -25,6 +25,7 @@
 //!
 //! - `tm1637`: the TM1637 4-digit display driver in `display::tm1637`.
 //! - `moisture`: the capacitive soil moisture sensor in `moisture`.
+//! - `buzzer`: the active and passive buzzers in `buzzer`, which sound the fault code before a restart.
 //!
 //! # Using it in a device
 //!
@@ -53,6 +54,7 @@
 //! # };
 //! # use fak_esp::{
 //! #     adc,
+//! #     buzzer::PassiveBuzzer,
 //! #     display::{
 //! #         self,
 //! #         tm1637::{Brightness, Tm1637Screen},
@@ -76,24 +78,31 @@
 //!
 //!     let peripherals = Peripherals::take()
 //!         .unwrap_or_else(|e| restart::fail_early(Fault::Boot(BootFault::Peripherals), &e));
+//!     // The buzzer goes before the display, so a display failure still sounds its code.
+//!     let mut buzzer = PassiveBuzzer::new(
+//!         peripherals.ledc.timer0,
+//!         peripherals.ledc.channel0,
+//!         peripherals.pins.gpio10,
+//!     )
+//!     .unwrap_or_else(|e| restart::fail_early(e.fault(), &e));
 //!     let mut screen = block_on(Tm1637Screen::new(
 //!         peripherals.pins.gpio5,
 //!         peripherals.pins.gpio6,
 //!         Brightness::L5,
 //!     ))
-//!     .unwrap_or_else(|e| restart::fail_early(e.fault(), &e));
+//!     .unwrap_or_else(|e| restart::fail_sounding(&mut buzzer, e.fault(), &e));
 //!     display::show_blocking(&mut screen, Readout::NoReading);
 //!
-//!     // The display is up, so from here on every failure shows its code before the restart.
+//!     // The display is up, so from here on every failure shows and sounds its code before the restart.
 //!     let sysloop = EspSystemEventLoop::take()
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::EventLoop), &e));
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::EventLoop), &e));
 //!     let nvs = EspDefaultNvsPartition::take()
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::Nvs), &e));
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::Nvs), &e));
 //!     // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up for as long as the device runs.
 //!     let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &e));
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e.fault(), &e));
 //!     let _adc1 = adc::adc1(peripherals.adc1)
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &e));
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e.fault(), &e));
 //!
 //!     // A sensor task stores its readings here; see `moisture::MoistureSensor::run`.
 //!     let gauge = LatestGauge::new("moisture-01");

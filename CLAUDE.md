@@ -8,8 +8,9 @@ but is rusty, and is relearning embedded and ESP32 concepts.
 
 - `src/` holds only `main.rs` and `config.rs` (plus `build.rs` at the root).
   Reusable firmware code is in the `fak-esp` crate, and pure logic with host tests is in `fak-core`.
-- `fak-esp` features: `tm1637` (display driver) and `moisture` (sensor).
-  The library never restarts the device; `main.rs` decides, with `restart::fail` (shows the code, then restarts) or `restart::fail_early` (before the display is up).
+- `fak-esp` features: `tm1637` (display driver), `moisture` (sensor) and `buzzer` (active or passive buzzer).
+  The library never restarts the device; `main.rs` decides, with `restart::fail` (shows the code, sounds it in Morse, then restarts), `restart::fail_sounding` (buzzer up, display not yet) or `restart::fail_early` (before the buzzer is up).
+  A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.
 - MQTT commands arrive on `fak/v1/devices/{device_id}/commands/{name}`.
@@ -77,6 +78,8 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
 - GPIO8 and GPIO9 are silkscreened SDA and SCL. This project uses no I2C.
 - SPI: MISO=GPIO5, MOSI=GPIO6, SS=GPIO7, SCK=GPIO4. UART: RX=GPIO20,
   TX=GPIO21.
+- In use: GPIO0 (moisture sensor), GPIO5 and GPIO6 (TM1637 CLK and DIO),
+  GPIO10 (buzzer).
 
 ## Components
 
@@ -91,6 +94,19 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
 2. **TM1637 4-digit 7-segment display.** TM1637 uses its own 2-wire CLK/DIO
    protocol. It is not I2C: don't use the I2C driver.
    - Code: `fak-esp/src/display/tm1637.rs`.
+
+3. **Buzzer**, on GPIO10. It sounds the fault code in Morse before a restart.
+   - `main.rs` builds the kind that is wired: `PassiveBuzzer` (this board)
+     or `ActiveBuzzer`. The other line stays commented.
+   - Active buzzer (own oscillator, sounds with DC): GPIO10 to `+`, GND to
+     `-`. The pin drives it high while it sounds.
+   - Passive buzzer (bare piezo, needs a wave): GPIO10 to one terminal, GND
+     to the other. LEDC sends a 2700 Hz square wave
+     (`buzzer::PASSIVE_FREQUENCY_HZ`, tune it to the buzzer).
+   - GPIO10 drives about 20 mA by default (ESP32-C3 datasheet, section
+     2.2). A buzzer that draws more needs a transistor between the pin and
+     the buzzer.
+   - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`.
 
 ## Local MQTT broker
 
@@ -141,6 +157,8 @@ asking.
 - A library's `cargo::rustc-link-arg` doesn't reach the binary. Fix: the
   binary keeps `esp-idf-svc` as a direct dependency and its
   `embuild::espidf::sysenv::output()` call in `build.rs`.
+- The gate never compiles the `no_run` example in `fak-esp/src/lib.rs`: clippy skips doctests and `cargo test-core` covers only fak-core.
+  After a change to a public `fak-esp` signature, run `cargo test --doc -p fak-esp --all-features`, which compiles it for the ESP target.
 - `--all-features` hides a broken no-feature build of `fak-esp`. The gate
   runs a second clippy with `-p fak-esp --no-default-features`.
 - An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
@@ -152,11 +170,13 @@ asking.
 
 ### Debugging on the device
 
-- `main()` in `main.rs` sets up the TM1637 right after taking the
-  peripherals, so almost every failure shows its `E-` code (table in
-  `fak-core/src/fault.rs`). `E-02` (taking the peripherals) and `E-40` to
-  `E-42` (the display itself) can only be logged, so a dark display means
-  one of those, or wiring or power. For the cause, read the serial log:
+- `main()` in `main.rs` sets up the buzzer, then the TM1637, right after
+  taking the peripherals, so almost every failure shows its `E-` code
+  (table in `fak-core/src/fault.rs`) and sounds it in Morse, three times.
+  `E-40` to `E-42` (the display itself) only sound. `E-02` (taking the
+  peripherals) and `E-50` to `E-52` (the buzzer) can only be logged, so a
+  dark and silent board means one of those, or wiring or power.
+  On the display, `b` and `d` stand for the hex digits B and D. For the cause, read the serial log:
   `espflash reset -p /dev/ttyACMn`, then `cat /dev/ttyACMn` with a
   `timeout`. The port number changes between sessions (`ttyACM0` or
   `ttyACM1`): check `/dev` first. Run the reset before starting `cat`:
