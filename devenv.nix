@@ -114,6 +114,7 @@ in
     cargo fmt --all -- --check
     cargo test-core --locked
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo clippy -p fak-esp --no-default-features --locked -- -D warnings
     cargo build --release --locked
   '';
 

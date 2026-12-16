@@ -24,6 +24,11 @@ esp-idf-svc = { workspace = true, features = ["critical-section", "embassy-time-
 fak-core = { path = "../fak-core" }
 log.workspace = true
 thiserror.workspace = true
+tm1637-embedded-hal = { workspace = true, optional = true }
+
+[features]
+# The TM1637 4-digit display driver, `display::tm1637`.
+tm1637 = ["dep:tm1637-embedded-hal"]
 
 [lints]
 workspace = true

@@ -30,7 +30,7 @@ pub enum Readout<N> {
     Off,
     /// There is no reading yet.
     NoReading,
-    /// A setup failure, shown as its error code.
+    /// A failure that stopped the device, shown as its error code.
     Fault(Fault),
 }
 

@@ -699,6 +699,7 @@ dependencies = [
  "fak-core",
  "log",
  "thiserror 2.0.21",
+ "tm1637-embedded-hal",
 ]
 
 [[package]]
@@ -1001,7 +1002,6 @@ dependencies = [
  "fak-esp",
  "log",
  "serde",
- "tm1637-embedded-hal",
  "toml 1.2.1+spec-1.1.0",
 ]
 

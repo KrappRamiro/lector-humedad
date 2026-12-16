@@ -2,19 +2,15 @@
 //! display and publishes it over MQTT.
 
 mod config;
-mod display;
 mod moisture_sensor;
 
-use crate::{
-    display::{Draw, TM1637Screen},
-    moisture_sensor::{MoistureGauge, MoistureSensor},
-};
+use crate::moisture_sensor::{MoistureGauge, MoistureSensor};
 use anyhow::Context as _;
 use embassy_futures::select::select_array;
 use embassy_time::Duration;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
-    hal::{adc::oneshot::AdcDriver, gpio::PinDriver, peripherals::Peripherals, task::block_on},
+    hal::{adc::oneshot::AdcDriver, peripherals::Peripherals, task::block_on},
     nvs::EspDefaultNvsPartition,
     wifi::EspWifi,
 };
@@ -24,9 +20,14 @@ use fak_core::{
     moisture::Calibration,
     readout::Readout,
 };
-use fak_esp::{logging, mqtt, network, restart, wifi};
+use fak_esp::{
+    display::{
+        self,
+        tm1637::{Brightness, Tm1637Screen},
+    },
+    logging, mqtt, network, restart, wifi,
+};
 use std::{convert::Infallible, pin::Pin};
-use tm1637_embedded_hal::{Brightness, TM1637Builder};
 
 // TODO: This calibration should instead be capable of being modified on runtime via MQTT, and not a const
 const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309, 780) {
@@ -42,7 +43,6 @@ const TASK_NAMES: [&str; 4] = ["moisture_sensor", "display", "MQTT publish", "Wi
 /// ESP-IDF matches tags exactly, so `lector_humedad` does not cover submodules.
 const DEBUG_TARGETS: &[&str] = &[
     "lector_humedad",
-    "lector_humedad::display",
     //"lector_humedad::moisture_sensor",
 ];
 
@@ -59,14 +59,6 @@ const NETWORK: network::Config<'static> = network::Config {
         password: config::MQTT_PASSWORD,
     },
 };
-
-/// Draws `readout` outside the task array.
-/// Used for error messages on setup.
-fn show_on_display(screen: &mut TM1637Screen, readout: Readout<i16>) {
-    if let Err(e) = block_on(screen.show(readout)) {
-        log::warn!("Display write failed: {e:?}");
-    }
-}
 
 /// Runs the WiFi monitor, and restarts the device if the link stays down too long.
 async fn wifi_task(wifi: &mut EspWifi<'static>) {
@@ -86,21 +78,15 @@ fn run() -> anyhow::Result<Infallible> {
     // Peripherals::take() , using a singleton, makes sure you dont try to interact with a pin in two different pieces of code
     let peripherals = Peripherals::take().context("taking hold of peripherals")?;
 
-    let tm1637_clk = PinDriver::output(peripherals.pins.gpio5)
-        .context("setting GPIO5 as output for TM1637 CLK")?;
-    let tm1637_dio = PinDriver::output(peripherals.pins.gpio6)
-        .context("setting GPIO6 as output for TM1637 DIO")?;
-    // ::<4> is for 4-digit displays
-    let tm1637 = TM1637Builder::new(tm1637_clk, tm1637_dio, embassy_time::Delay)
-        .brightness(Brightness::L5)
-        .build_async::<4>();
+    // Set up the display before the network, so network setup failures can show their code.
+    let mut screen = block_on(Tm1637Screen::new(
+        peripherals.pins.gpio5,
+        peripherals.pins.gpio6,
+        Brightness::L5,
+    ))
+    .context("setting up the TM1637 display")?;
 
-    // show _something_ on the screen.
-    let mut screen = block_on(TM1637Screen::init(tm1637))
-        .map_err(|e| anyhow::anyhow!("{e:?}"))
-        .context("creating the TM1637 screen")?;
-
-    show_on_display(&mut screen, Readout::NoReading);
+    display::show_blocking(&mut screen, Readout::NoReading);
 
     let sysloop = EspSystemEventLoop::take().context("taking the system event loop")?;
     // NVS holds the RF calibration data that the WiFi driver reads.
@@ -108,7 +94,7 @@ fn run() -> anyhow::Result<Infallible> {
         Ok(nvs) => nvs,
         Err(e) => {
             let fault = Fault::Boot(BootFault::Nvs);
-            show_on_display(&mut screen, Readout::Fault(fault));
+            display::show_blocking(&mut screen, Readout::Fault(fault));
             restart::fail_and_restart(
                 &anyhow::Error::new(e)
                     .context("taking the default NVS partition")
@@ -122,7 +108,7 @@ fn run() -> anyhow::Result<Infallible> {
         Ok(network) => network,
         Err(e) => {
             let fault = e.fault();
-            show_on_display(&mut screen, Readout::Fault(fault));
+            display::show_blocking(&mut screen, Readout::Fault(fault));
             restart::fail_and_restart(
                 &anyhow::Error::new(e).context(format!("setup failed with code {fault}")),
             );

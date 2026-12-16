@@ -60,7 +60,6 @@ esp-idf-svc = {
   features = ["critical-section", "embassy-time-driver"],
 }
 log.workspace = true
-tm1637-embedded-hal.workspace = true
 
 # ---
 fak-core = {
@@ -68,6 +67,7 @@ fak-core = {
 }
 fak-esp = {
   path = "fak-esp",
+  features = ["tm1637"],
 }
 # ---
 
