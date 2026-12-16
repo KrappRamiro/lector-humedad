@@ -18,7 +18,9 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   `lector-humedad` stays the root package for now.
 - Error codes: the table lives only in `fak-core/src/fault.rs`.
   A new failure that stops the device gets its own code in its area's free range.
-  A device's own failures use `DeviceFault`, `E-70` to `E-99`.
+  Codes are two hex digits (`E-1B`), and each area takes whole blocks of 16.
+  A device's own failures use `DeviceFault`, `E-80` to `E-FF`.
+  `E-00` is reserved for a future error.
 - Log targets of moved modules start with `fak_esp::`. `fak_esp::logging::MODULES` lists every module except `fak_esp::moisture`, which the binary opts into through `DEBUG_TARGETS`.
   The binary's own targets are in `DEBUG_TARGETS` in `src/main.rs`.
   Levels are set after the display init, so log lines before it print only warnings and errors.
@@ -151,9 +153,9 @@ asking.
 ### Debugging on the device
 
 - `main()` in `main.rs` sets up the TM1637 right after taking the
-  peripherals, so almost every failure shows its `E-NN` code (table in
-  `fak-core/src/fault.rs`). `E-02` (taking the peripherals) and `E-50` to
-  `E-52` (the display itself) can only be logged, so a dark display means
+  peripherals, so almost every failure shows its `E-` code (table in
+  `fak-core/src/fault.rs`). `E-02` (taking the peripherals) and `E-40` to
+  `E-42` (the display itself) can only be logged, so a dark display means
   one of those, or wiring or power. For the cause, read the serial log:
   `espflash reset -p /dev/ttyACMn`, then `cat /dev/ttyACMn` with a
   `timeout`. The port number changes between sessions (`ttyACM0` or
@@ -174,7 +176,7 @@ asking.
   A short capture after a trigger (a `mosquitto_pub`) misses it: keep reading for a minute before calling it missing.
 - Read at least 75 s of serial log for a setup failure test. The first
   WiFi association attempt often times out after 19 s, and SNTP and MQTT
-  each wait 30 s, so a shorter window ends before the `E-NN` line.
+  each wait 30 s, so a shorter window ends before the `E-` line.
 
 ### Working style
 

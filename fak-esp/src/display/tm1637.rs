@@ -91,7 +91,17 @@ impl Draw for Tm1637Screen {
             Readout::Off => " OFF",
             Readout::NoReading => "----",
             Readout::Fault(fault) => {
-                return self.0.options().str(&fault.to_string()).display().await;
+                // The crate font draws `B` like `8` and has no `D`, so those two use the lowercase glyphs.
+                let text: String = fault
+                    .to_string()
+                    .chars()
+                    .map(|c| match c {
+                        'B' => 'b',
+                        'D' => 'd',
+                        other => other,
+                    })
+                    .collect();
+                return self.0.options().str(&text).display().await;
             }
         };
         self.0.options().str(word).display().await

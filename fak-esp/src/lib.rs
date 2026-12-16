@@ -18,7 +18,7 @@
 //! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail`].
 //!
 //! Every public error has a `fault()` method that returns a [`fak_core::fault::Fault`].
-//! That is the `E-NN` code the device shows on its display.
+//! That is the `E-` code, two hex digits like `E-1B`, that the device shows on its display.
 //! The codes are listed in `fak-core/src/fault.rs`.
 //!
 //! # Features
