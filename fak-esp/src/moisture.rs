@@ -41,11 +41,12 @@ impl MoistureError {
 }
 
 /// A failed sample. `run` logs it and keeps going, so it stays private.
+/// The messages print the cause, because `run` logs only this error and never walks its source chain.
 #[derive(Debug, thiserror::Error)]
 enum SampleError {
-    #[error("reading the ADC")]
+    #[error("reading the ADC: {0}")]
     Adc(#[from] EspError),
-    #[error("reading the system clock")]
+    #[error("reading the system clock: {0}")]
     Clock(#[from] SystemTimeError),
 }
 
