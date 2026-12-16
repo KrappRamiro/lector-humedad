@@ -87,7 +87,8 @@ One library crate, `fak-esp/`, with these modules:
 
 | Module | Feature | Contents |
 |---|---|---|
-| `restart` | none | `fail_and_restart` |
+| `restart` | none | `fail_and_restart`, `fail_early`, `fail` |
+| `adc` | none | `adc1`, `AdcError` |
 | `logging` | none | `install`, `set_debug_targets`, `MODULES` |
 | `wifi` | none | `connect`, `monitor`, `Credentials`, `WifiError` |
 | `sntp` | none | `sync`, `SntpError` |
@@ -341,7 +342,13 @@ pair (`double_must_use`).
 ```rust
 /// Logs `reason`, waits 10 s, and restarts the chip. Called by the binary, never by `fak-esp`.
 pub fn fail_and_restart(reason: &dyn core::fmt::Debug) -> !;
+/// Before the display is up: logs `failed with code {fault}: {reason:?}`, then `fail_and_restart`.
+pub fn fail_early(fault: Fault, reason: &dyn core::fmt::Debug) -> !;
+/// Once the display is up: shows the code on `screen`, then the same as `fail_early`.
+pub fn fail(screen: &mut impl Draw, fault: Fault, reason: &dyn core::fmt::Debug) -> !;
 ```
+
+`fail` and `fail_early` are two functions, not one with an `Option` screen: a bare `None` would need a type annotation, and a device without a display has no `Draw` type to name.
 
 It takes `&dyn Debug` instead of `&anyhow::Error`, so `anyhow` stays out of
 the library's API. `anyhow::Error`'s `Debug` prints the whole cause chain,
@@ -747,17 +754,6 @@ const NETWORK: network::Config<'static> = network::Config {
 /// Why a task stopped. Tasks run forever; ending is a fault.
 struct TaskExit { fault: Fault, reason: anyhow::Error }
 
-/// Before the display is up: log the code and restart.
-fn fail_early(fault: Fault, reason: anyhow::Error) -> ! {
-    restart::fail_and_restart(&reason.context(format!("failed with code {fault}")));
-}
-
-/// After the display is up: show the code, log it, and restart.
-fn fail(screen: &mut Tm1637Screen, fault: Fault, reason: anyhow::Error) -> ! {
-    display::show_blocking(screen, Readout::Fault(fault));
-    restart::fail_and_restart(&reason.context(format!("failed with code {fault}")));
-}
-
 async fn wifi_task(wifi: &mut EspWifi<'static>) -> TaskExit {
     let Err(e) = wifi::monitor(wifi).await;
     TaskExit { fault: e.fault(), reason: e.into() }
@@ -768,31 +764,32 @@ fn main() {
     logging::install();
 
     let peripherals = Peripherals::take()
-        .unwrap_or_else(|e| fail_early(Fault::Boot(BootFault::Peripherals), e.into()));
+        .unwrap_or_else(|e| restart::fail_early(Fault::Boot(BootFault::Peripherals), &anyhow::Error::new(e).context("taking the peripherals")));
     let mut screen = block_on(Tm1637Screen::new(peripherals.pins.gpio5, peripherals.pins.gpio6, Brightness::L5))
-        .unwrap_or_else(|e| fail_early(e.fault(), e.into()));
+        .unwrap_or_else(|e| restart::fail_early(e.fault(), &anyhow::Error::from(e)));
     display::show_blocking(&mut screen, Readout::NoReading);
 
     // From here on, every failure shows its code.
     if let Err(e) = logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied()) {
-        fail(&mut screen, e.fault(), e.into());
+        restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e));
     }
     log::info!("Welcome to lector humedad!");
     log::info!("MQTT host: {}", config::MQTT_HOST);
     log::info!("WiFi SSID: {}", config::WIFI_SSID);
 
     let sysloop = EspSystemEventLoop::take()
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Boot(BootFault::EventLoop), e.into()));
+        .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::EventLoop), &anyhow::Error::new(e).context("taking the system event loop")));
     let nvs = EspDefaultNvsPartition::take()
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Boot(BootFault::Nvs), e.into()));
-    let mut net = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-        .unwrap_or_else(|e| fail(&mut screen, e.fault(), e.into()));
+        .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::Nvs), &anyhow::Error::new(e).context("taking the default NVS partition")));
+    // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up.
+    let net = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
 
-    let adc1 = AdcDriver::new(peripherals.adc1)
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Hardware(HardwareFault::Adc1), e.into()));
-    let moisture_gauge = MoistureGauge::new("moisture-01");
+    let adc1 = adc::adc1(peripherals.adc1)
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
+    let moisture_gauge = LatestGauge::new("moisture-01");
     let mut moisture_sensor = MoistureSensor::new(MOISTURE_SENSOR_01_CALIBRATION, peripherals.pins.gpio0, &adc1, Duration::from_millis(100))
-        .unwrap_or_else(|e| fail(&mut screen, e.fault(), e.into()));
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
     let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
 
     let exit = {
@@ -805,7 +802,7 @@ fn main() {
         block_on(select_array(tasks)).0
     };
     // The tasks are dropped here, so `screen` is free again.
-    fail(&mut screen, exit.fault, exit.reason);
+    restart::fail(&mut screen, exit.fault, &exit.reason);
 }
 
 /// The exit of a task that should never end.
@@ -816,7 +813,7 @@ fn ended(fault: TaskFault) -> TaskExit {
 
 - `run()` and its `anyhow::Result<Infallible>` go away. Each failure is
   handled where it happens, because each has its own code, and the
-  display must be passed to `fail`. `unwrap_or_else` with a closure that
+  display must be passed to `restart::fail`. `unwrap_or_else` with a closure that
   returns `!` gives the success value back without a `match` per step.
 - `TASK_NAMES` goes away: each task's exit carries its own code, so the
   index from `select_array` isn't needed, and the second list that had to
@@ -850,7 +847,9 @@ fn ended(fault: TaskFault) -> TaskExit {
 - `src/config.rs` stays. `src/wifi.rs`, `src/sntp.rs`, `src/mqtt.rs`,
   `src/logging.rs`, `src/restart.rs`, `src/display.rs`, and
   `src/moisture_sensor.rs` are gone at the end.
-- Every error reaches `fail_and_restart` as an `anyhow::Error` (`.into()`).
+- Every error reaches `restart::fail` or `restart::fail_early` as an `&anyhow::Error`.
+  Both take `&dyn Debug`, so the binary keeps `anyhow` and the library doesn't depend on it.
+  They log `failed with code E-NN:` followed by the error.
   The derived `Debug` of a `thiserror` enum prints the variant and its
   fields; `anyhow::Error`'s `Debug` prints the messages and the cause
   chain, which is what the log shows today.

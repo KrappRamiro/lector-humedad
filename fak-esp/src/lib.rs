@@ -84,6 +84,7 @@
 //!         });
 //! }
 //! ```
+pub mod adc;
 pub mod display;
 pub mod logging;
 #[cfg(feature = "moisture")]

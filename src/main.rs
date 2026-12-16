@@ -7,17 +7,18 @@ use embassy_futures::select::select_array;
 use embassy_time::Duration;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
-    hal::{adc::oneshot::AdcDriver, peripherals::Peripherals, task::block_on},
+    hal::{peripherals::Peripherals, task::block_on},
     nvs::EspDefaultNvsPartition,
     wifi::EspWifi,
 };
 use fak_core::{
-    fault::{BootFault, Fault, HardwareFault, TaskFault},
+    fault::{BootFault, Fault, TaskFault},
     gauge::{Gauge, LatestGauge},
     moisture::Calibration,
     readout::Readout,
 };
 use fak_esp::{
+    adc,
     display::{
         self,
         tm1637::{Brightness, Tm1637Screen},
@@ -72,17 +73,6 @@ fn ended(fault: TaskFault) -> TaskExit {
     }
 }
 
-/// Before the display is up: logs the code and restarts.
-fn fail_early(fault: Fault, reason: anyhow::Error) -> ! {
-    restart::fail_and_restart(&reason.context(format!("failed with code {fault}")));
-}
-
-/// After the display is up: shows the code, logs it, and restarts.
-fn fail(screen: &mut Tm1637Screen, fault: Fault, reason: anyhow::Error) -> ! {
-    display::show_blocking(screen, Readout::Fault(fault));
-    restart::fail_and_restart(&reason.context(format!("failed with code {fault}")));
-}
-
 /// Runs the WiFi monitor.
 /// It ends only when the link stays down too long, and `main` then restarts the device.
 async fn wifi_task(wifi: &mut EspWifi<'static>) -> TaskExit {
@@ -103,9 +93,9 @@ fn main() {
     // Peripherals::take() , using a singleton, makes sure you dont try to interact with a pin in two different pieces of code
     // The display needs its pins from here, so this failure can only be logged.
     let peripherals = Peripherals::take().unwrap_or_else(|e| {
-        fail_early(
+        restart::fail_early(
             Fault::Boot(BootFault::Peripherals),
-            anyhow::Error::new(e).context("taking the peripherals"),
+            &anyhow::Error::new(e).context("taking the peripherals"),
         )
     });
 
@@ -115,14 +105,14 @@ fn main() {
         peripherals.pins.gpio6,
         Brightness::L5,
     ))
-    .unwrap_or_else(|e| fail_early(e.fault(), e.into()));
+    .unwrap_or_else(|e| restart::fail_early(e.fault(), &anyhow::Error::from(e)));
     display::show_blocking(&mut screen, Readout::NoReading);
 
     // From here on, every failure shows its code.
     if let Err(e) =
         logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied())
     {
-        fail(&mut screen, e.fault(), e.into());
+        restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e));
     }
 
     log::info!("Welcome to lector humedad!");
@@ -130,34 +120,25 @@ fn main() {
     log::info!("WiFi SSID: {}", config::WIFI_SSID);
 
     let sysloop = EspSystemEventLoop::take().unwrap_or_else(|e| {
-        fail(
+        restart::fail(
             &mut screen,
             Fault::Boot(BootFault::EventLoop),
-            anyhow::Error::new(e).context("taking the system event loop"),
+            &anyhow::Error::new(e).context("taking the system event loop"),
         )
     });
     // NVS holds the RF calibration data that the WiFi driver reads.
     let nvs = EspDefaultNvsPartition::take().unwrap_or_else(|e| {
-        fail(
+        restart::fail(
             &mut screen,
             Fault::Boot(BootFault::Nvs),
-            anyhow::Error::new(e).context("taking the default NVS partition"),
+            &anyhow::Error::new(e).context("taking the default NVS partition"),
         )
     });
     let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-        .unwrap_or_else(|e| fail(&mut screen, e.fault(), e.into()));
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
 
-    // AdcDriver owns the ADC.
-    // there's just one usable unit on the ESP32 C3: adc1. It is used regardless of which GPIO between 0 and 4 is used
-    // adc2 does exist, but its usage its not recommended,
-    // see https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32c3/03-errata-description/index.html
-    let adc1 = AdcDriver::new(peripherals.adc1).unwrap_or_else(|e| {
-        fail(
-            &mut screen,
-            Fault::Hardware(HardwareFault::Adc1),
-            anyhow::Error::new(e).context("creating the ADC1 driver"),
-        )
-    });
+    let adc1 = adc::adc1(peripherals.adc1)
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
 
     // When choosing pins, remember:
     // - GPIO 0-4   --> ADC pins
@@ -174,7 +155,7 @@ fn main() {
         &adc1,
         Duration::from_millis(100),
     )
-    .unwrap_or_else(|e| fail(&mut screen, e.fault(), e.into()));
+    .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
     let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
@@ -201,5 +182,5 @@ fn main() {
     // Normally, the code just loops, and nothing reaches beyond here.
     // --- //
     // The tasks were dropped at the end of the block above, so `screen` is free again.
-    fail(&mut screen, exit.fault, exit.reason);
+    restart::fail(&mut screen, exit.fault, &exit.reason);
 }

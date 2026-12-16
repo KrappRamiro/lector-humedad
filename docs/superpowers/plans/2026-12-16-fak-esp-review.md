@@ -68,15 +68,15 @@ the library still never takes a peripheral singleton (`fak-esp/src/lib.rs:32-33`
 The binary keeps `anyhow` (spec section 1, line 58), so `TaskExit` stays in `main.rs`.
 The helpers take `&dyn Debug`, like `fail_and_restart`, because `anyhow::Error`'s `Debug` prints the whole cause chain.
 
-- [ ] `fak-esp/src/restart.rs`:
+- [x] `fak-esp/src/restart.rs`:
   - `pub fn fail_early(fault: Fault, reason: &dyn Debug) -> !`: logs `failed with code {fault}: {reason:?}`, then `fail_and_restart`.
   - `pub fn fail(screen: &mut impl Draw, fault: Fault, reason: &dyn Debug) -> !`: `display::show_blocking(screen, Readout::Fault(fault))`, then the same as `fail_early`.
   - Two functions, not one with `Option<&mut S>`: a bare `None` needs a type annotation, and a device without `tm1637` has no `Draw` type to name.
   - The library still never calls them; only binaries do. Say so in the module doc.
-- [ ] New module `fak-esp/src/adc.rs` (not feature-gated): `pub fn adc1(adc: ADC1<'static>) -> Result<AdcDriver<'static, ADCU1>, AdcError>` with `AdcError::Driver(EspError)` (message `"creating the ADC1 driver"`) mapping to `HardwareFault::Adc1`. `ADCU1` is the unit type in esp-idf-hal 0.48.0 (`adc.rs:45`). Move the ADC1 comment from `main.rs:152-155` here.
-- [ ] `src/main.rs`: delete its own `fail_early` and `fail`; call `restart::fail_early(fault, &reason)` and `restart::fail(&mut screen, fault, &reason)`. Each call site keeps its `anyhow` context text. Use `adc::adc1`.
-- [ ] Each failure keeps its code and its context text (compare every `?` and `unwrap_or_else` before and after; CLAUDE.md working style). Today's log line is `failed with code E-NN` as the outermost context of the anyhow chain; the new line must still contain `failed with code E-NN` and the full chain.
-- [ ] Update spec section 7 "What `main.rs` keeps" so it matches the new `main.rs`.
+- [x] New module `fak-esp/src/adc.rs` (not feature-gated): `pub fn adc1(adc: ADC1<'static>) -> Result<AdcDriver<'static, ADCU1>, AdcError>` with `AdcError::Driver(EspError)` (message `"creating the ADC1 driver"`) mapping to `HardwareFault::Adc1`. `ADCU1` is the unit type in esp-idf-hal 0.48.0 (`adc.rs:45`). Move the ADC1 comment from `main.rs:152-155` here.
+- [x] `src/main.rs`: delete its own `fail_early` and `fail`; call `restart::fail_early(fault, &reason)` and `restart::fail(&mut screen, fault, &reason)`. Each call site keeps its `anyhow` context text. Use `adc::adc1`.
+- [x] Each failure keeps its code and its context text (compare every `?` and `unwrap_or_else` before and after; CLAUDE.md working style). Today's log line is `failed with code E-NN` as the outermost context of the anyhow chain; the new line must still contain `failed with code E-NN` and the full chain.
+- [x] Update spec section 7 "What `main.rs` keeps" so it matches the new `main.rs`.
 
 ### Task B4: configurable publish interval and WiFi transmit power
 
