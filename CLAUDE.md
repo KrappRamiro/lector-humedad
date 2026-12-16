@@ -159,6 +159,8 @@ asking.
   `timeout`. The port number changes between sessions (`ttyACM0` or
   `ttyACM1`): check `/dev` first. Run the reset before starting `cat`:
   while `cat` holds the port, `espflash reset` hangs.
+  Right after `espflash flash`, the first reset and `cat` can capture only the bootloader lines (about 500 bytes).
+  Check the log size and run the reset and `cat` again.
 - `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash
   without it.
 - MQTT `select() timeout` while the broker answers on the PC means the PC
