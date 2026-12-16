@@ -13,7 +13,7 @@ use esp_idf_svc::{
 };
 use fak_core::{
     fault::{BootFault, Fault, HardwareFault, TaskFault},
-    gauge::Gauge,
+    gauge::{Gauge, LatestGauge},
     moisture::Calibration,
     readout::Readout,
 };
@@ -23,7 +23,7 @@ use fak_esp::{
         tm1637::{Brightness, Tm1637Screen},
     },
     logging,
-    moisture::{MoistureGauge, MoistureSensor},
+    moisture::MoistureSensor,
     mqtt, network, restart, wifi,
 };
 use std::pin::Pin;
@@ -169,7 +169,7 @@ fn main() {
     // See https://www.espboards.dev/blog/esp32-strapping-pins/
     // See https://esp32.com/viewtopic.php?p=83835
 
-    let moisture_gauge = MoistureGauge::new("moisture-01");
+    let moisture_gauge = LatestGauge::new("moisture-01");
     let mut moisture_sensor = MoistureSensor::new(
         MOISTURE_SENSOR_01_CALIBRATION,
         peripherals.pins.gpio0,

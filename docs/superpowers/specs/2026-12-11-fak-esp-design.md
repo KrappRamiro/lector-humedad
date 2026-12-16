@@ -95,7 +95,7 @@ One library crate, `fak-esp/`, with these modules:
 | `network` | none | `setup`, `Network`, `Config`, `SetupError` |
 | `display` | none | `Draw`, `display_loop`, `show_blocking` |
 | `display::tm1637` | `tm1637` | `Tm1637Screen`, `DisplayError` |
-| `moisture` | `moisture` | `MoistureSensor`, `MoistureGauge`, `MoistureError` |
+| `moisture` | `moisture` | `MoistureSensor`, `MoistureError` (the gauge is `fak_core::gauge::LatestGauge`) |
 
 - Pro: one manifest, one place to look. A device without a TM1637 doesn't
   compile `tm1637-embedded-hal`.
@@ -103,6 +103,7 @@ One library crate, `fak-esp/`, with these modules:
   `MoistureSensor`, so the guarantee "only the sensor writes the gauge"
   survives the move (workspace spec, section 4, "Move decisions, not
   stateful structs").
+  Superseded by the review fixes: `MoistureGauge` became the generic `fak_core::gauge::LatestGauge`, whose `store` is public so any sensor can use it.
 - Con: features add a build combination (no features) that
   `--all-features` never compiles. Section 10 adds one gate line for it.
 

@@ -49,11 +49,11 @@ Design: a gauge stores a `Reading` (`Value` plus timestamp), which is already th
 What a sensor measures before converting (millivolts for moisture) stays inside the sensor: it is logged there and never stored in the gauge.
 A temperature or any other quantity is a new `Value` variant, not a new gauge type. No new variant is added now.
 
-- [ ] `fak-core/src/gauge.rs`: `pub struct LatestGauge { name: &'static str, latest: Cell<Option<Reading>> }` with `pub const fn new(name) -> Self`, `pub fn store(&self, reading: Option<Reading>)`, and `impl Gauge`. Doc: not `Sync`; tasks share it inside one `block_on`.
-- [ ] Host tests: new gauge returns `None`; after `store(Some(r))` returns `Some(r)`; after `store(None)` returns `None`; `name()` returns the name.
-- [ ] `fak-esp/src/moisture.rs`: delete `MoistureGauge`. `run(&mut self, gauge: &LatestGauge)`. `sample()` returns `Sample { millivolts, percent, reading: Reading }` or keeps `percent` some other way: the debug log keeps printing both millivolts and percent. `run` stores `Some(sample.reading)` or `None`.
-- [ ] `src/main.rs`: `LatestGauge::new("moisture-01")`.
-- [ ] Update the crate example in `fak-esp/src/lib.rs` and any doc mentioning `MoistureGauge`.
+- [x] `fak-core/src/gauge.rs`: `pub struct LatestGauge { name: &'static str, latest: Cell<Option<Reading>> }` with `pub const fn new(name) -> Self`, `pub fn store(&self, reading: Option<Reading>)`, and `impl Gauge`. Doc: not `Sync`; tasks share it inside one `block_on`.
+- [x] Host tests: new gauge returns `None`; after `store(Some(r))` returns `Some(r)`; after `store(None)` returns `None`; `name()` returns the name.
+- [x] `fak-esp/src/moisture.rs`: delete `MoistureGauge`. `run(&mut self, gauge: &LatestGauge)`. `sample()` returns `Sample { millivolts, percent, reading: Reading }` or keeps `percent` some other way: the debug log keeps printing both millivolts and percent. `run` stores `Some(sample.reading)` or `None`.
+- [x] `src/main.rs`: `LatestGauge::new("moisture-01")`.
+- [x] Update the crate example in `fak-esp/src/lib.rs` and any doc mentioning `MoistureGauge`.
 
 ### Task B2: `Network` exposes the device ID and lives forever
 

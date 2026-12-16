@@ -1,9 +1,7 @@
-//! The capacitive soil moisture sensor: sampling through the ADC and the gauge that holds the reading.
+//! The capacitive soil moisture sensor, sampled through the ADC.
+//! Its readings go to a [`LatestGauge`].
 
-use std::{
-    cell::Cell,
-    time::{SystemTime, SystemTimeError, UNIX_EPOCH},
-};
+use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 
 use embassy_time::{Duration, Timer};
 use esp_idf_svc::{
@@ -18,7 +16,7 @@ use esp_idf_svc::{
 };
 use fak_core::{
     fault::{Fault, HardwareFault},
-    gauge::{Gauge, Reading, Value},
+    gauge::{LatestGauge, Reading, Value},
     moisture::Calibration,
 };
 
@@ -50,47 +48,12 @@ enum SampleError {
     Clock(#[from] SystemTimeError),
 }
 
+/// One sample: the reading the gauge stores, plus what the sensor measured before converting, for the debug log.
 #[derive(Clone, Copy, Debug)]
 struct Sample {
     millivolts: u16,
     percent: u8,
-    ts: u64,
-}
-
-/// The gauge that holds the latest soil moisture reading.
-pub struct MoistureGauge {
-    name: &'static str,
-    latest: Cell<Option<Sample>>,
-}
-
-impl MoistureGauge {
-    /// Creates a gauge with no reading yet.
-    #[must_use]
-    pub fn new(name: &'static str) -> Self {
-        Self {
-            name,
-            latest: Cell::new(None),
-        }
-    }
-
-    /// Stores the latest sample, or `None` after a failed read.
-    /// Used by the sensors to tell the gauges their readings.
-    fn store(&self, sample: Option<Sample>) {
-        self.latest.set(sample);
-    }
-}
-
-impl Gauge for MoistureGauge {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn latest(&self) -> Option<Reading> {
-        self.latest.get().map(|s| Reading {
-            value: Value::from(s.percent),
-            ts: s.ts,
-        })
-    }
+    reading: Reading,
 }
 
 /// Reads the soil moisture sensor through one ADC channel.
@@ -156,18 +119,21 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 
         Ok(Sample {
-            ts: timestamp,
-            percent: percent_moisture,
             millivolts: reading_avg,
+            percent: percent_moisture,
+            reading: Reading {
+                value: Value::from(percent_moisture),
+                ts: timestamp,
+            },
         })
     }
 
     /// Samples the sensor forever, storing each result in `gauge`.
     /// A failed sample is logged once and stored as no reading, and sampling goes on.
-    pub async fn run(&mut self, gauge: &MoistureGauge) {
+    pub async fn run(&mut self, gauge: &LatestGauge) {
         let mut failing = false;
         loop {
-            let sample = match self.sample() {
+            let reading = match self.sample() {
                 Ok(sample) => {
                     if failing {
                         log::warn!("Moisture sensor recovered");
@@ -179,7 +145,7 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
                         sample.millivolts,
                         sample.percent
                     );
-                    Some(sample)
+                    Some(sample.reading)
                 }
                 Err(e) => {
                     if !failing {
@@ -189,7 +155,7 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
                     None
                 }
             };
-            gauge.store(sample);
+            gauge.store(reading);
             Timer::after(self.refresh_interval).await;
         }
     }
