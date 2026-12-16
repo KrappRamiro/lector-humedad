@@ -38,6 +38,9 @@ pub struct Config<'a> {
     pub sntp_server: &'a str,
     /// The MQTT broker to connect to.
     pub broker: Broker<'a>,
+    /// The cap on the WiFi transmit power, in units of 0.25 dBm (valid range 8 to 84).
+    /// `None` leaves the driver default. See [`wifi::connect`].
+    pub wifi_max_tx_power: Option<i8>,
 }
 
 /// What [`setup`] hands over once everything is connected.
@@ -102,7 +105,8 @@ pub fn setup(
     sysloop: EspSystemEventLoop,
     nvs: Option<EspDefaultNvsPartition>,
 ) -> Result<&'static mut Network, SetupError> {
-    let wifi = wifi::connect(config.wifi, modem, sysloop, nvs).map_err(SetupError::Wifi)?;
+    let wifi = wifi::connect(config.wifi, modem, sysloop, nvs, config.wifi_max_tx_power)
+        .map_err(SetupError::Wifi)?;
     let mac = wifi.get_mac(WifiDeviceId::Sta).map_err(SetupError::Mac)?;
     let device_id = DeviceId::from_mac(mac);
     log::info!("device id: {device_id}");

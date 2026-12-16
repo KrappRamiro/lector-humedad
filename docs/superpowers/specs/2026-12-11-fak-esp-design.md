@@ -465,6 +465,8 @@ pub fn connect(
     modem: Modem<'static>,
     sysloop: EspSystemEventLoop,
     nvs: Option<EspDefaultNvsPartition>,
+    // In units of 0.25 dBm, valid range 8 to 84. `None` skips `esp_wifi_set_max_tx_power`.
+    max_tx_power: Option<i8>,
 ) -> Result<EspWifi<'static>, WifiError>;
 
 /// Watches the link forever. Returns only when it stayed down for `DOWN_LIMIT`.
@@ -523,7 +525,7 @@ impl MqttError {
 }
 
 pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, MqttError>;
-pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle);
+pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle, interval: embassy_time::Duration);
 ```
 
 #### The `static` signals in a library
@@ -592,10 +594,15 @@ pub struct Config<'a> {
     pub wifi: wifi::Credentials<'a>,
     pub sntp_server: &'a str,
     pub broker: mqtt::Broker<'a>,
+    /// In units of 0.25 dBm. `None` leaves the driver default.
+    pub wifi_max_tx_power: Option<i8>,
 }
 
-/// What setup hands over. Never drop it: it holds the WiFi driver, the SNTP client, and the MQTT handle.
+/// What setup hands over: the WiFi driver, the SNTP client, and the MQTT handle.
+/// `setup` leaks it, so it can't be dropped.
 pub struct Network {
+    /// Derived from the station MAC, used in every topic.
+    pub device_id: DeviceId,
     pub wifi: EspWifi<'static>,
     pub mqtt: mqtt::MqttHandle,
     _sntp: EspSntp<'static>,
@@ -620,7 +627,7 @@ impl SetupError {
 }
 
 pub fn setup(config: &Config<'_>, modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: Option<EspDefaultNvsPartition>)
-    -> Result<Network, SetupError>;
+    -> Result<&'static mut Network, SetupError>;
 ```
 
 This replaces `SetupFailure`, `connect_wifi`, `connect_mqtt`, and
@@ -744,12 +751,17 @@ mod config;
 
 const MOISTURE_SENSOR_01_CALIBRATION: Calibration = /* unchanged */;
 const DEBUG_TARGETS: &[&str] = &["lector_humedad"];
+const WIFI_MAX_TX_POWER: i8 = 30;
 
 const NETWORK: network::Config<'static> = network::Config {
     wifi: wifi::Credentials { ssid: config::WIFI_SSID, password: config::WIFI_PASSWORD },
     sntp_server: config::SNTP_SERVER,
     broker: mqtt::Broker { host: config::MQTT_HOST, port: config::MQTT_PORT, password: config::MQTT_PASSWORD },
+    // The Super Mini antenna workaround: 30, so 7 dBm after the driver rounds it.
+    wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
 };
+
+const PUBLISH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Why a task stopped. Tasks run forever; ending is a fault.
 struct TaskExit { fault: Fault, reason: anyhow::Error }
@@ -796,7 +808,7 @@ fn main() {
         let tasks: [Pin<Box<dyn Future<Output = TaskExit> + '_>>; 4] = [
             Box::pin(async { moisture_sensor.run(&moisture_gauge).await; ended(TaskFault::Sensor) }),
             Box::pin(async { display::display_loop(&moisture_gauge, &mut screen).await; ended(TaskFault::Display) }),
-            Box::pin(async { mqtt::publish_loop(&gauges, &net.mqtt).await; ended(TaskFault::Publish) }),
+            Box::pin(async { mqtt::publish_loop(&gauges, &net.mqtt, PUBLISH_INTERVAL).await; ended(TaskFault::Publish) }),
             Box::pin(wifi_task(&mut net.wifi)),
         ];
         block_on(select_array(tasks)).0

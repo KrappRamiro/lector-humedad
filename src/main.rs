@@ -44,6 +44,16 @@ const DEBUG_TARGETS: &[&str] = &[
     //"fak_esp::moisture",
 ];
 
+/// How often the latest readings are published.
+const PUBLISH_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Maximum WiFi transmit power, in units of 0.25 dBm.
+/// The driver rounds it down to a supported step: 30 falls in `[28, 33]`, which gives 28, so 7 dBm
+/// (`esp_wifi.h` in ESP-IDF v6.1).
+/// Some ESP32-C3 Super Mini boards have a bad antenna design and can't connect at full power.
+/// See <https://forum.arduino.cc/t/no-wifi-connect-with-esp32-c3-super-mini/1324046/24>
+const WIFI_MAX_TX_POWER: i8 = 30;
+
 /// Where the device connects: WiFi, the time server and the MQTT broker, from `cfg.toml`.
 const NETWORK: network::Config<'static> = network::Config {
     wifi: wifi::Credentials {
@@ -56,6 +66,7 @@ const NETWORK: network::Config<'static> = network::Config {
         port: config::MQTT_PORT,
         password: config::MQTT_PASSWORD,
     },
+    wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
 };
 
 /// Why a task stopped.
@@ -171,7 +182,7 @@ fn main() {
                 ended(TaskFault::Display)
             }),
             Box::pin(async {
-                mqtt::publish_loop(&gauges, &network.mqtt).await;
+                mqtt::publish_loop(&gauges, &network.mqtt, PUBLISH_INTERVAL).await;
                 ended(TaskFault::Publish)
             }),
             Box::pin(wifi_task(&mut network.wifi)),

@@ -80,9 +80,9 @@ The helpers take `&dyn Debug`, like `fail_and_restart`, because `anyhow::Error`'
 
 ### Task B4: configurable publish interval and WiFi transmit power
 
-- [ ] `mqtt::publish_loop(gauges, mqtt, interval: embassy_time::Duration)`. `main.rs` passes 60 s as a named const.
-- [ ] `wifi::connect` takes the max transmit power as a parameter. `network::Config` gets `pub wifi_max_tx_power: Option<i8>`, in units of 0.25 dBm as `esp_wifi_set_max_tx_power` takes them; `None` leaves the driver default and skips the call. The Super Mini workaround (30, so 7.5 dBm) moves to `main.rs` with its comment. Verify the unit and the valid range in the ESP-IDF docs (Espressif MCP) before writing the doc line.
-- [ ] The `TxPower` error message (`wifi.rs:68`) and the `WifiFault` doc (`fault.rs:100`) say "setting the WiFi max transmit power" instead of "lowering".
+- [x] `mqtt::publish_loop(gauges, mqtt, interval: embassy_time::Duration)`. `main.rs` passes 60 s as a named const.
+- [x] `wifi::connect` takes the max transmit power as a parameter. `network::Config` gets `pub wifi_max_tx_power: Option<i8>`, in units of 0.25 dBm as `esp_wifi_set_max_tx_power` takes them; `None` leaves the driver default and skips the call. The Super Mini workaround (30, so 7.5 dBm) moves to `main.rs` with its comment. Verify the unit and the valid range in the ESP-IDF docs (Espressif MCP) before writing the doc line.
+- [x] The `TxPower` error message (`wifi.rs:68`) and the `WifiFault` doc (`fault.rs:100`) say "setting the WiFi max transmit power" instead of "lowering".
 
 ### Task B5: MQTT commands (subscribe and receive)
 

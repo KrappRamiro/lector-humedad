@@ -97,7 +97,7 @@ pub enum WifiFault {
     SetConfiguration,
     /// Starting the WiFi driver, `E-15`.
     StartDriver,
-    /// Lowering the transmit power, `E-16`.
+    /// Setting the WiFi max transmit power, `E-16`.
     TxPower,
     /// No association after every attempt, `E-17`.
     Associate,

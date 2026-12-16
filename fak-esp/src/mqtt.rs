@@ -215,10 +215,14 @@ pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, Mqt
     Ok(MqttHandle { shared })
 }
 
-/// Every 60 seconds, queues the latest reading of each gauge.
+/// Every `interval`, queues the latest reading of each gauge.
 /// Gauges with no reading yet are skipped, so the retained message is never overwritten.
-pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle) {
-    let mut ticker = Ticker::every(embassy_time::Duration::from_secs(60));
+pub async fn publish_loop(
+    gauges: &[&dyn Gauge],
+    mqtt: &MqttHandle,
+    interval: embassy_time::Duration,
+) {
+    let mut ticker = Ticker::every(interval);
     loop {
         ticker.next().await;
         for gauge in gauges {

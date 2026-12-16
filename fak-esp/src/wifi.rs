@@ -13,13 +13,6 @@ use fak_core::link::{Action, DOWN_LIMIT, LinkMonitor};
 use std::convert::Infallible;
 use thiserror::Error;
 
-/// Maximum transmit power, in units of 0.25 dBm. The driver rounds it down to a
-/// supported step: 30 falls in `[28, 33]`, which gives 28, so 7 dBm
-/// (`esp_wifi.h` in ESP-IDF v6.1).
-/// Some ESP32-C3 Super Mini boards have a bad antenna design and can't connect at full power.
-/// See <https://forum.arduino.cc/t/no-wifi-connect-with-esp32-c3-super-mini/1324046/24>
-const MAX_TX_POWER: i8 = 30;
-
 /// How many times `connect` tries to join the network before giving up.
 const MAX_CONNECT_ATTEMPTS: u8 = 5;
 
@@ -65,7 +58,7 @@ pub enum WifiError {
     #[error("starting the WiFi driver")]
     StartDriver(#[source] EspError),
     /// The driver rejected the transmit power.
-    #[error("lowering the WiFi transmit power")]
+    #[error("setting the WiFi max transmit power")]
     TxPower(#[source] EspError),
     /// The last attempt failed to associate with the access point.
     #[error("no association with the network after {attempts} attempts")]
@@ -122,6 +115,11 @@ impl WifiError {
 /// With `None`, the driver runs a full calibration on every boot.
 /// See <https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32c3/api-guides/RF_calibration.html>
 ///
+/// `max_tx_power` caps the transmit power, in units of 0.25 dBm, as `esp_wifi_set_max_tx_power` takes it.
+/// The valid range is 8 to 84 (2 dBm to 20 dBm), and the driver rounds the value down to a supported step
+/// (`esp_wifi.h` in ESP-IDF v6.1).
+/// With `None`, the driver default stays and the call is skipped.
+///
 /// # Errors
 ///
 /// Returns the [`WifiError`] variant of the step that failed.
@@ -130,6 +128,7 @@ pub fn connect(
     modem: Modem<'static>, // singleton of the radio peripheral (WiFi + Bluetooth). EspWifi consumes it
     sysloop: EspSystemEventLoop, // a handle to the ESP-IDF event loop. Unlike Modem, it can be cloned to get another handle
     nvs: Option<EspDefaultNvsPartition>,
+    max_tx_power: Option<i8>,
 ) -> Result<EspWifi<'static>, WifiError> {
     // driver wifi
     // EspWifi is a Rust layer that calls the C functions that talk to the WiFi hardware.
@@ -157,9 +156,10 @@ pub fn connect(
         .map_err(WifiError::SetConfiguration)?;
     wifi.start().map_err(WifiError::StartDriver)?;
 
-    // The ESP32-C3 needs its transmit power lowered, because the antenna it has by default is poor
-    // SAFETY: This is safe, because in the previous lines, the driver was initialized (EspWifi::new) and started (wifi.start), which the function requires.
-    esp!(unsafe { esp_wifi_set_max_tx_power(MAX_TX_POWER) }).map_err(WifiError::TxPower)?;
+    if let Some(power) = max_tx_power {
+        // SAFETY: This is safe, because in the previous lines, the driver was initialized (EspWifi::new) and started (wifi.start), which the function requires.
+        esp!(unsafe { esp_wifi_set_max_tx_power(power) }).map_err(WifiError::TxPower)?;
+    }
 
     // Logic for connecting to internet with retry incorporated
     for attempt in 1..=MAX_CONNECT_ATTEMPTS {
