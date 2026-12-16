@@ -5,6 +5,7 @@ pub mod gauge;
 pub mod host;
 pub mod link;
 pub mod moisture;
+pub mod morse;
 pub mod payload;
 pub mod readout;
 pub mod topics;
