@@ -19,17 +19,17 @@ Never run plain `cargo test` at the workspace root: it builds for the ESP target
 
 ### Task A2: error messages and docs consistency
 
-- [ ] Rule: an `#[error(...)]` that names a failed step uses a gerund, like `"creating the WiFi driver"`, and never starts with "can't".
+- [x] Rule: an `#[error(...)]` that names a failed step uses a gerund, like `"creating the WiFi driver"`, and never starts with "can't".
   Leaf variants that describe a condition (`ConnectTimeout` at `mqtt.rs:46`, timeouts in `sntp.rs` and `wifi.rs`) stay as they are.
   - `fak-esp/src/sntp.rs:17` -> `"starting the SNTP client"`.
   - `fak-esp/src/sntp.rs:26` -> `"reading the system clock after the SNTP sync"`.
   - `fak-esp/src/logging.rs:28` -> ``"setting the debug level of log target `{log_target}`"``.
   Grep `#\[error("can` in `fak-esp` for any other.
-- [ ] Every `fault()` doc line reads "The code this failure shows on the display.", except the display's own errors (`tm1637.rs`), which keep "The code of this failure." because they can't be shown. `moisture.rs:34` changes.
-- [ ] `fak-esp/src/moisture.rs:173`: `log::info!("Moisture sensor recovered")` becomes `log::warn!`, to pair with the `warn` of the failure. `fak-esp/src/display.rs` "Display recovered" (around line 146) gets the same change. `fak_esp::moisture` stays out of `MODULES` (spec section 7: its per-sample debug line would flood the log).
-- [ ] `fak-esp/src/display/tm1637.rs:20`: `pub type Tm1637Display` becomes private (`type`).
-- [ ] `fak-core/src/fault.rs` `TaskFault` docs: generic wording ("a sensor task", "the display task", "the publish task") instead of naming the moisture sensor. Spec section 8 gets one sentence: a device task with no shared variant uses a `DeviceFault`.
-- [ ] `mod test` -> `mod tests` in `fak-core/src/fault.rs:306` and `fak-core/src/readout.rs:89`.
+- [x] Every `fault()` doc line reads "The code this failure shows on the display.", except the display's own errors (`tm1637.rs`), which keep "The code of this failure." because they can't be shown. `moisture.rs:34` changes.
+- [x] `fak-esp/src/moisture.rs:173`: `log::info!("Moisture sensor recovered")` becomes `log::warn!`, to pair with the `warn` of the failure. `fak-esp/src/display.rs` "Display recovered" (around line 146) gets the same change. `fak_esp::moisture` stays out of `MODULES` (spec section 7: its per-sample debug line would flood the log).
+- [x] `fak-esp/src/display/tm1637.rs:20`: `pub type Tm1637Display` becomes private (`type`).
+- [x] `fak-core/src/fault.rs` `TaskFault` docs: generic wording ("a sensor task", "the display task", "the publish task") instead of naming the moisture sensor. Spec section 8 gets one sentence: a device task with no shared variant uses a `DeviceFault`.
+- [x] `mod test` -> `mod tests` in `fak-core/src/fault.rs:306` and `fak-core/src/readout.rs:89`.
 
 ### Task A3: one fault code table
 

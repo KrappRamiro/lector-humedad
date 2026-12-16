@@ -86,7 +86,7 @@ pub fn readout_for<S: NumericScreen>(reading: Option<Reading>) -> Readout<S::Num
 }
 
 #[cfg(test)]
-mod test {
+mod tests {
     use super::*;
 
     // -- Fixtures -- //

@@ -25,7 +25,7 @@ static FILTER: EspIdfLogFilter = EspIdfLogFilter::new();
 #[derive(Debug, Error)]
 pub enum LoggingError {
     /// ESP-IDF rejected the level of one target.
-    #[error("can't set the debug level of log target `{log_target}`")]
+    #[error("setting the debug level of log target `{log_target}`")]
     SetLevel {
         /// The log target that failed.
         log_target: String,

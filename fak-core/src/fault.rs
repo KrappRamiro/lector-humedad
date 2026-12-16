@@ -241,11 +241,11 @@ impl HardwareFault {
 /// Tasks that should run forever and ended, `E-60` to `E-69`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskFault {
-    /// The moisture sensor task ended, `E-60`.
+    /// A sensor task ended, `E-60`.
     Sensor,
     /// The display task ended, `E-61`.
     Display,
-    /// The MQTT publish task ended, `E-62`.
+    /// The publish task ended, `E-62`.
     Publish,
 }
 
@@ -303,7 +303,7 @@ impl DeviceFault {
 }
 
 #[cfg(test)]
-mod test {
+mod tests {
     use super::*;
     use std::collections::HashSet;
 

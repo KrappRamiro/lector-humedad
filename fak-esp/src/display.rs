@@ -48,7 +48,7 @@ pub async fn display_loop<S: Draw>(gauge: &dyn Gauge, screen: &mut S) {
         match screen.show(readout).await {
             Ok(()) => {
                 if failing {
-                    log::info!("Display recovered");
+                    log::warn!("Display recovered");
                     failing = false;
                 }
                 last_drawn = Some(readout);

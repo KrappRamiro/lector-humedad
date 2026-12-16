@@ -17,7 +17,7 @@ use tm1637_embedded_hal::{TM1637, TM1637Builder, tokens::Async};
 pub use tm1637_embedded_hal::Brightness;
 
 /// The raw driver type of a 4-digit TM1637 on two GPIO pins.
-pub type Tm1637Display =
+type Tm1637Display =
     TM1637<4, Async, PinDriver<'static, Output>, PinDriver<'static, Output>, embassy_time::Delay>;
 
 /// A failure while setting up the display.

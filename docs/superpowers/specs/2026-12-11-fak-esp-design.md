@@ -864,6 +864,7 @@ and `main.rs` maps whole steps to them: anything in `connect_wifi` is
 (`main.rs:103-130`). Failures outside `setup_network` show no code at all.
 After this change every failure that stops the device has its own code,
 `E-NN`, and the code says which step failed without the serial log.
+A device task with no shared `TaskFault` variant uses a `DeviceFault`.
 
 ### Inventory and code table
 

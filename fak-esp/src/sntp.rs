@@ -14,7 +14,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum SntpError {
     /// The SNTP client didn't start.
-    #[error("can't start the SNTP client")]
+    #[error("starting the SNTP client")]
     Start(#[source] EspError),
     /// The clock didn't sync in time.
     #[error("the clock didn't sync within the deadline of {ms} ms")]
@@ -23,7 +23,7 @@ pub enum SntpError {
         ms: u64,
     },
     /// The system clock reads a time before 1970.
-    #[error("can't read the system clock after the SNTP sync")]
+    #[error("reading the system clock after the SNTP sync")]
     Clock(#[source] SystemTimeError),
 }
 

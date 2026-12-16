@@ -31,7 +31,7 @@ pub enum MoistureError {
 }
 
 impl MoistureError {
-    /// The code of this failure.
+    /// The code this failure shows on the display.
     #[must_use]
     pub fn fault(&self) -> Fault {
         Fault::Hardware(match self {
@@ -170,7 +170,7 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
             let sample = match self.sample() {
                 Ok(sample) => {
                     if failing {
-                        log::info!("Moisture sensor recovered");
+                        log::warn!("Moisture sensor recovered");
                         failing = false;
                     }
 
