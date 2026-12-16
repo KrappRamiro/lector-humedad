@@ -14,22 +14,17 @@ use embassy_futures::select::select_array;
 use embassy_time::Duration;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
-    hal::{
-        adc::oneshot::AdcDriver, gpio::PinDriver, modem::Modem, peripherals::Peripherals,
-        task::block_on,
-    },
+    hal::{adc::oneshot::AdcDriver, gpio::PinDriver, peripherals::Peripherals, task::block_on},
     nvs::EspDefaultNvsPartition,
-    sntp::EspSntp,
-    wifi::{EspWifi, WifiDeviceId},
+    wifi::EspWifi,
 };
 use fak_core::{
-    fault::{BootFault, Fault, MqttFault, WifiFault},
+    fault::{BootFault, Fault},
     gauge::Gauge,
     moisture::Calibration,
     readout::Readout,
-    topics::DeviceId,
 };
-use fak_esp::{logging, mqtt, restart, sntp, wifi};
+use fak_esp::{logging, mqtt, network, restart, wifi};
 use std::{convert::Infallible, pin::Pin};
 use tm1637_embedded_hal::{Brightness, TM1637Builder};
 
@@ -51,12 +46,19 @@ const DEBUG_TARGETS: &[&str] = &[
     //"lector_humedad::moisture_sensor",
 ];
 
-/// How long boot waits for the MQTT broker to accept the connection before `run` fails.
-const MQTT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// How long boot waits for the clock to sync before `run` fails and the device restarts.
-/// The clock synced in about 6 s on the bench; 30 s leaves room for a slow network.
-const SNTP_SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+/// Where the device connects: WiFi, the time server and the MQTT broker, from `cfg.toml`.
+const NETWORK: network::Config<'static> = network::Config {
+    wifi: wifi::Credentials {
+        ssid: config::WIFI_SSID,
+        password: config::WIFI_PASSWORD,
+    },
+    sntp_server: config::SNTP_SERVER,
+    broker: mqtt::Broker {
+        host: config::MQTT_HOST,
+        port: config::MQTT_PORT,
+        password: config::MQTT_PASSWORD,
+    },
+};
 
 /// Draws `readout` outside the task array.
 /// Used for error messages on setup.
@@ -70,87 +72,6 @@ fn show_on_display(screen: &mut TM1637Screen, readout: Readout<i16>) {
 async fn wifi_task(wifi: &mut EspWifi<'static>) {
     let Err(e) = wifi::monitor(wifi).await;
     restart::fail_and_restart(&anyhow::Error::new(e));
-}
-
-/// What network setup hands over once everything is connected.
-struct Network {
-    wifi: EspWifi<'static>,
-    mqtt: mqtt::MqttHandle,
-    /// Kept so the SNTP client stays alive and keeps the clock in sync.
-    _sntp: EspSntp<'static>,
-}
-
-/// A network setup failure: the code to show, and the cause to log.
-struct SetupFailure {
-    fault: Fault,
-    source: anyhow::Error,
-}
-
-impl SetupFailure {
-    /// Tags `error` with the code to show and the step that failed.
-    fn new<E>(fault: Fault, error: E, step: &'static str) -> Self
-    where
-        E: std::error::Error + Send + Sync + 'static,
-    {
-        Self {
-            fault,
-            source: anyhow::Error::new(error).context(step),
-        }
-    }
-}
-
-/// Connects WiFi, derives the device id from the station MAC address, syncs the clock, and connects MQTT.
-/// Each failure carries the `Fault` of the step that failed.
-fn setup_network(
-    modem: Modem<'static>,
-    sysloop: EspSystemEventLoop,
-) -> Result<Network, SetupFailure> {
-    // NVS holds the RF calibration data that the WiFi driver reads.
-    let nvs = EspDefaultNvsPartition::take().map_err(|e| {
-        SetupFailure::new(
-            Fault::Boot(BootFault::Nvs),
-            e,
-            "taking the default NVS partition",
-        )
-    })?;
-    let credentials = wifi::Credentials {
-        ssid: config::WIFI_SSID,
-        password: config::WIFI_PASSWORD,
-    };
-    let wifi = wifi::connect(credentials, modem, sysloop, Some(nvs))
-        .map_err(|e| SetupFailure::new(e.fault(), e, "connecting to WiFi"))?;
-    let mac = wifi.get_mac(WifiDeviceId::Sta).map_err(|e| {
-        SetupFailure::new(
-            Fault::Wifi(WifiFault::Mac),
-            e,
-            "reading the WiFi station MAC address",
-        )
-    })?;
-    let device_id = DeviceId::from_mac(mac);
-    log::info!("device id: {device_id}");
-
-    let sntp = sntp::sync(config::SNTP_SERVER, SNTP_SYNC_TIMEOUT)
-        .map_err(|e| SetupFailure::new(e.fault(), e, "syncing time over SNTP"))?;
-
-    // build.rs writes the port from a `u16`, so parsing it can't fail.
-    let port: u16 = config::MQTT_PORT.parse().map_err(|e| {
-        SetupFailure::new(Fault::Mqtt(MqttFault::Client), e, "parsing the MQTT port")
-    })?;
-    let broker = mqtt::Broker {
-        host: config::MQTT_HOST,
-        port,
-        password: config::MQTT_PASSWORD,
-    };
-    let mqtt = mqtt::start(&device_id, broker)
-        .map_err(|e| SetupFailure::new(e.fault(), e, "starting the MQTT client"))?;
-    mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
-        .map_err(|e| SetupFailure::new(e.fault(), e, "waiting for the MQTT broker"))?;
-
-    Ok(Network {
-        wifi,
-        mqtt,
-        _sntp: sntp,
-    })
 }
 
 fn run() -> anyhow::Result<Infallible> {
@@ -182,13 +103,29 @@ fn run() -> anyhow::Result<Infallible> {
     show_on_display(&mut screen, Readout::NoReading);
 
     let sysloop = EspSystemEventLoop::take().context("taking the system event loop")?;
+    // NVS holds the RF calibration data that the WiFi driver reads.
+    let nvs = match EspDefaultNvsPartition::take() {
+        Ok(nvs) => nvs,
+        Err(e) => {
+            let fault = Fault::Boot(BootFault::Nvs);
+            show_on_display(&mut screen, Readout::Fault(fault));
+            restart::fail_and_restart(
+                &anyhow::Error::new(e)
+                    .context("taking the default NVS partition")
+                    .context(format!("setup failed with code {fault}")),
+            );
+        }
+    };
     // NEVER DROP `network` !!!
     // It holds the WiFi driver, the SNTP client and the MQTT handle
-    let mut network = match setup_network(peripherals.modem, sysloop) {
+    let mut network = match network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs)) {
         Ok(network) => network,
-        Err(SetupFailure { fault, source }) => {
+        Err(e) => {
+            let fault = e.fault();
             show_on_display(&mut screen, Readout::Fault(fault));
-            restart::fail_and_restart(&source.context(format!("setup failed with code {fault}")));
+            restart::fail_and_restart(
+                &anyhow::Error::new(e).context(format!("setup failed with code {fault}")),
+            );
         }
     };
 
