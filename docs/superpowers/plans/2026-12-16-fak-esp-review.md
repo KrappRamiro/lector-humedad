@@ -107,7 +107,7 @@ Topic: `fak/v1/devices/{device_id}/commands/{name}`.
 
 ## Final
 
-- [ ] `CLAUDE.md` Layout: mention `adc`, `restart::fail`, `LatestGauge`, commands.
-- [ ] Crate docs in `fak-esp/src/lib.rs` list the new modules, and the crate example (`lib.rs:39-86`) matches the new API: `LatestGauge`, `restart::fail`, `network` as `&'static mut`, `commands` in `Config`, `publish_loop` interval, `wifi_max_tx_power`. The gate runs no doctests, so check the example by hand with `cargo test --doc -p fak-esp --features tm1637,moisture` if it builds for the target, otherwise by comparing it with `main.rs`.
+- [x] `CLAUDE.md` Layout: mention `adc`, `restart::fail`, `LatestGauge`, commands.
+- [x] Crate docs in `fak-esp/src/lib.rs` list the new modules, and the crate example (`lib.rs:39-86`) matches the new API: `LatestGauge`, `restart::fail`, `network` as `&'static mut`, `commands` in `Config`, `publish_loop` interval, `wifi_max_tx_power`. The gate runs no doctests, so check the example by hand with `cargo test --doc -p fak-esp --features tm1637,moisture` if it builds for the target, otherwise by comparing it with `main.rs`.
 - [ ] Clippy pedantic clean, gate green, `/code-review` of the branch diff.
 - [ ] PR #1 body: a "New features" section listing B1 to B5 as new behavior, separate from the refactor and the fixes.

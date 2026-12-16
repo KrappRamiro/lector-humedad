@@ -2,8 +2,9 @@
 //!
 //! The crate holds the parts that every device needs:
 //!
-//! - [`restart`]: logs why a failure happened and restarts the device.
+//! - [`restart`]: logs why a failure happened and restarts the device, showing the code first with [`restart::fail`] once the display is up.
 //! - [`logging`]: installs the logger and sets the level of each module.
+//! - [`adc`]: creates the ADC1 driver that analog sensors share.
 //! - [`wifi`]: joins a WiFi network and watches the link.
 //! - [`sntp`]: syncs the clock with a time server.
 //! - [`mqtt`]: connects to a broker, publishes readings and receives commands.
@@ -11,8 +12,10 @@
 //! - [`display`]: the [`Draw`](display::Draw) trait and the display loop.
 //! - `display::tm1637` and `moisture`: the two feature-gated modules, see below.
 //!
+//! A sensor stores its readings in a [`fak_core::gauge::LatestGauge`], which the display loop and [`mqtt::publish_loop`] read.
+//!
 //! The library never restarts the device.
-//! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail_and_restart`].
+//! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail`].
 //!
 //! Every public error has a `fault()` method that returns a [`fak_core::fault::Fault`].
 //! That is the `E-NN` code the device shows on its display.
@@ -35,6 +38,7 @@
 //! # Example
 //!
 //! The boot sequence of a device, shortened from the `main` of `lector-humedad`.
+//! A real device passes `anyhow::Error`s as the reason, whose `Debug` prints the whole cause chain.
 //!
 //! ```no_run
 //! # use esp_idf_svc::{
@@ -42,8 +46,13 @@
 //! #     hal::{peripherals::Peripherals, task::block_on},
 //! #     nvs::EspDefaultNvsPartition,
 //! # };
-//! # use fak_core::readout::Readout;
+//! # use fak_core::{
+//! #     fault::{BootFault, Fault},
+//! #     gauge::{Gauge, LatestGauge},
+//! #     readout::Readout,
+//! # };
 //! # use fak_esp::{
+//! #     adc,
 //! #     display::{
 //! #         self,
 //! #         tm1637::{Brightness, Tm1637Screen},
@@ -55,6 +64,10 @@
 //!     wifi: wifi::Credentials { ssid: "my-network", password: "a-long-passphrase" },
 //!     sntp_server: "pool.ntp.org",
 //!     broker: mqtt::Broker { host: "192.168.1.10", port: 1883, password: "broker-password" },
+//!     // `None` keeps the driver default. In units of 0.25 dBm.
+//!     wifi_max_tx_power: None,
+//!     // Received on `fak/v1/devices/{device_id}/commands/ping`.
+//!     commands: &["ping"],
 //! };
 //!
 //! fn main() {
@@ -62,26 +75,43 @@
 //!     logging::install();
 //!
 //!     let peripherals = Peripherals::take()
-//!         .unwrap_or_else(|e| restart::fail_and_restart(&e));
+//!         .unwrap_or_else(|e| restart::fail_early(Fault::Boot(BootFault::Peripherals), &e));
 //!     let mut screen = block_on(Tm1637Screen::new(
 //!         peripherals.pins.gpio5,
 //!         peripherals.pins.gpio6,
 //!         Brightness::L5,
 //!     ))
-//!     .unwrap_or_else(|e| restart::fail_and_restart(&e));
+//!     .unwrap_or_else(|e| restart::fail_early(e.fault(), &e));
 //!     display::show_blocking(&mut screen, Readout::NoReading);
 //!
+//!     // The display is up, so from here on every failure shows its code before the restart.
 //!     let sysloop = EspSystemEventLoop::take()
-//!         .unwrap_or_else(|e| restart::fail_and_restart(&e));
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::EventLoop), &e));
 //!     let nvs = EspDefaultNvsPartition::take()
-//!         .unwrap_or_else(|e| restart::fail_and_restart(&e));
-//!     // It holds the WiFi driver, the SNTP client and the MQTT handle, so it must live as long as the device.
-//!     // The display is up, so the failure shows its code before the restart.
-//!     let _network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-//!         .unwrap_or_else(|e| {
-//!             display::show_blocking(&mut screen, Readout::Fault(e.fault()));
-//!             restart::fail_and_restart(&e)
-//!         });
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::Nvs), &e));
+//!     // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up for as long as the device runs.
+//!     let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &e));
+//!     let _adc1 = adc::adc1(peripherals.adc1)
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &e));
+//!
+//!     // A sensor task stores its readings here; see `moisture::MoistureSensor::run`.
+//!     let gauge = LatestGauge::new("moisture-01");
+//!     let gauges: [&dyn Gauge; 1] = [&gauge];
+//!     block_on(async {
+//!         let publish = mqtt::publish_loop(
+//!             &gauges,
+//!             &network.mqtt,
+//!             embassy_time::Duration::from_secs(60),
+//!         );
+//!         let commands = async {
+//!             loop {
+//!                 let command = network.mqtt.receive_command().await;
+//!                 log::info!("received {}", command.name);
+//!             }
+//!         };
+//!         embassy_futures::select::select(publish, commands).await;
+//!     });
 //! }
 //! ```
 pub mod adc;

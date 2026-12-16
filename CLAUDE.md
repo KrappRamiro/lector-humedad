@@ -9,7 +9,11 @@ but is rusty, and is relearning embedded and ESP32 concepts.
 - `src/` holds only `main.rs` and `config.rs` (plus `build.rs` at the root).
   Reusable firmware code is in the `fak-esp` crate, and pure logic with host tests is in `fak-core`.
 - `fak-esp` features: `tm1637` (display driver) and `moisture` (sensor).
-  The library never restarts the device; `main.rs` decides.
+  The library never restarts the device; `main.rs` decides, with `restart::fail` (shows the code, then restarts) or `restart::fail_early` (before the display is up).
+- `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
+- A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.
+- MQTT commands arrive on `fak/v1/devices/{device_id}/commands/{name}`.
+  A device lists the names it accepts in `network::Config::commands` and reads them with `MqttHandle::receive_command`.
 - Future devices go in this workspace, one binary crate each.
   `lector-humedad` stays the root package for now.
 - Error codes: the table lives only in `fak-core/src/fault.rs`.
