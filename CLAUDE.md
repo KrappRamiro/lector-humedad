@@ -124,6 +124,12 @@ asking.
   date. Old `esp-idf-sys/<hash>` dirs also linger; the one whose `out/`
   has new files is the active one.
 
+- To test a failure with a broken `cfg.toml` value, keep the value inside
+  the `build.rs` rules (SSID at most 32 bytes: prefix one character). A
+  rejected value fails the build, and a flash right after it writes the
+  previous binary, so the board shows a normal boot. Check that the build
+  passed before flashing.
+
 ### Working style
 
 - When a change moves existing code, keep every error path: an `?` replaced
