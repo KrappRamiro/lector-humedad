@@ -12,10 +12,10 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   The library never restarts the device; `main.rs` decides.
 - Future devices go in this workspace, one binary crate each.
   `lector-humedad` stays the root package for now.
-- Error codes: the table lives in `docs/superpowers/specs/2026-12-11-fak-esp-design.md` section 8 and in `fak-core/src/fault.rs`.
+- Error codes: the table lives only in `fak-core/src/fault.rs`.
   A new failure that stops the device gets its own code in its area's free range.
   A device's own failures use `DeviceFault`, `E-70` to `E-99`.
-- Log targets of moved modules start with `fak_esp::` (listed in `fak_esp::logging::MODULES`).
+- Log targets of moved modules start with `fak_esp::`. `fak_esp::logging::MODULES` lists every module except `fak_esp::moisture`, which the binary opts into through `DEBUG_TARGETS`.
   The binary's own targets are in `DEBUG_TARGETS` in `src/main.rs`.
   Levels are set after the display init, so log lines before it print only warnings and errors.
 

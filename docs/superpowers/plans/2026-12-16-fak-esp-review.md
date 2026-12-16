@@ -33,11 +33,11 @@ Never run plain `cargo test` at the workspace root: it builds for the ESP target
 
 ### Task A3: one fault code table
 
-- [ ] `fak-core/src/fault.rs` is the only table. Spec section 8 keeps its text but its table gets a note on top: "Historical. The current table is `fak-core/src/fault.rs`. The `Today` column points to files before the fak-esp split." Do not delete the table.
-- [ ] `CLAUDE.md` "Error codes" bullet and `fak-esp/src/lib.rs:19` point only to `fak-core/src/fault.rs`.
-- [ ] `CLAUDE.md:18` ("listed in `fak_esp::logging::MODULES`"): say every module except `fak_esp::moisture`, which the binary opts into through `DEBUG_TARGETS`.
-- [ ] Test in `fault.rs`: per area enum, a test-only `fn variant_count(v) -> usize` is not possible from a value, so instead write a test-only exhaustive `match` (no `_` arm) that maps each variant to `()` and a hand-written `const COUNT` beside it; assert `ALL.len() == COUNT` and that every entry of `ALL` is distinct. A new variant then breaks the `match` build, which points at `COUNT` and `ALL`. Keep it as short as possible.
-- [ ] `table_matches_spec` (`fault.rs:340`): check every code, not 5. Rename it `table_codes` since the spec table is historical.
+- [x] `fak-core/src/fault.rs` is the only table. Spec section 8 keeps its text but its table gets a note on top: "Historical. The current table is `fak-core/src/fault.rs`. The `Today` column points to files before the fak-esp split." Do not delete the table.
+- [x] `CLAUDE.md` "Error codes" bullet and `fak-esp/src/lib.rs:19` point only to `fak-core/src/fault.rs`.
+- [x] `CLAUDE.md:18` ("listed in `fak_esp::logging::MODULES`"): say every module except `fak_esp::moisture`, which the binary opts into through `DEBUG_TARGETS`.
+- [x] Test in `fault.rs`: per area enum, a test-only `fn variant_count(v) -> usize` is not possible from a value, so instead write a test-only exhaustive `match` (no `_` arm) that maps each variant to `()` and a hand-written `const COUNT` beside it; assert `ALL.len() == COUNT` and that every entry of `ALL` is distinct. A new variant then breaks the `match` build, which points at `COUNT` and `ALL`. Keep it as short as possible.
+- [x] `table_matches_spec` (`fault.rs:340`): check every code, not 5. Rename it `table_codes` since the spec table is historical.
 
 ## Part B: features for a second device
 

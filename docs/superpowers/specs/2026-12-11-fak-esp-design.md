@@ -872,6 +872,8 @@ Every failure in today's `src/` that ends setup or restarts the device.
 "Shown" says whether the display can show it. Codes are grouped in tens per
 area, with free numbers left in each area for later failures.
 
+Historical. The current table is `fak-core/src/fault.rs`. The `Today` column points to files before the fak-esp split.
+
 | Code | Area | Failure | Today (`file:line`) | Shown |
 |---|---|---|---|---|
 | `E-00` | | Not used: a zero reads as "no error". | | |

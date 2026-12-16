@@ -337,12 +337,97 @@ mod tests {
     }
 
     #[test]
-    fn table_matches_spec() {
-        assert_eq!(WifiFault::Associate.code(), 17);
-        assert_eq!(SntpFault::Timeout.code(), 31);
-        assert_eq!(MqttFault::BrokerTimeout.code(), 42);
+    fn table_codes() {
+        assert_eq!(BootFault::LogLevels.code(), 1);
+        assert_eq!(BootFault::Peripherals.code(), 2);
+        assert_eq!(BootFault::EventLoop.code(), 3);
         assert_eq!(BootFault::Nvs.code(), 4);
+        assert_eq!(WifiFault::CreateDriver.code(), 10);
+        assert_eq!(WifiFault::WrapDriver.code(), 11);
+        assert_eq!(WifiFault::SsidTooLong.code(), 12);
+        assert_eq!(WifiFault::PasswordTooLong.code(), 13);
+        assert_eq!(WifiFault::SetConfiguration.code(), 14);
+        assert_eq!(WifiFault::StartDriver.code(), 15);
+        assert_eq!(WifiFault::TxPower.code(), 16);
+        assert_eq!(WifiFault::Associate.code(), 17);
+        assert_eq!(WifiFault::IpAddress.code(), 18);
+        assert_eq!(WifiFault::IpInfo.code(), 19);
+        assert_eq!(WifiFault::Mac.code(), 20);
         assert_eq!(WifiFault::LinkLost.code(), 21);
+        assert_eq!(SntpFault::Start.code(), 30);
+        assert_eq!(SntpFault::Timeout.code(), 31);
+        assert_eq!(SntpFault::Clock.code(), 32);
+        assert_eq!(MqttFault::Client.code(), 40);
+        assert_eq!(MqttFault::Thread.code(), 41);
+        assert_eq!(MqttFault::BrokerTimeout.code(), 42);
+        assert_eq!(HardwareFault::DisplayClkPin.code(), 50);
+        assert_eq!(HardwareFault::DisplayDioPin.code(), 51);
+        assert_eq!(HardwareFault::DisplayInit.code(), 52);
+        assert_eq!(HardwareFault::Adc1.code(), 55);
+        assert_eq!(HardwareFault::MoistureChannel.code(), 56);
+        assert_eq!(TaskFault::Sensor.code(), 60);
+        assert_eq!(TaskFault::Display.code(), 61);
+        assert_eq!(TaskFault::Publish.code(), 62);
+    }
+
+    #[test]
+    fn all_lists_every_variant() {
+        // Each match names every variant and has no `_` arm.
+        // A new variant breaks the build at its match, so update `COUNT` and `ALL` beside it.
+        fn check<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], count: usize) {
+            assert_eq!(all.len(), count);
+            for (i, a) in all.iter().enumerate() {
+                assert!(!all[..i].contains(a), "{a:?} is listed twice");
+            }
+        }
+        const BOOT: usize = 4;
+        let _ = |f: BootFault| match f {
+            BootFault::LogLevels
+            | BootFault::Peripherals
+            | BootFault::EventLoop
+            | BootFault::Nvs => (),
+        };
+        check(&BootFault::ALL, BOOT);
+        const WIFI: usize = 12;
+        let _ = |f: WifiFault| match f {
+            WifiFault::CreateDriver
+            | WifiFault::WrapDriver
+            | WifiFault::SsidTooLong
+            | WifiFault::PasswordTooLong
+            | WifiFault::SetConfiguration
+            | WifiFault::StartDriver
+            | WifiFault::TxPower
+            | WifiFault::Associate
+            | WifiFault::IpAddress
+            | WifiFault::IpInfo
+            | WifiFault::Mac
+            | WifiFault::LinkLost => (),
+        };
+        check(&WifiFault::ALL, WIFI);
+        const SNTP: usize = 3;
+        let _ = |f: SntpFault| match f {
+            SntpFault::Start | SntpFault::Timeout | SntpFault::Clock => (),
+        };
+        check(&SntpFault::ALL, SNTP);
+        const MQTT: usize = 3;
+        let _ = |f: MqttFault| match f {
+            MqttFault::Client | MqttFault::Thread | MqttFault::BrokerTimeout => (),
+        };
+        check(&MqttFault::ALL, MQTT);
+        const HARDWARE: usize = 5;
+        let _ = |f: HardwareFault| match f {
+            HardwareFault::DisplayClkPin
+            | HardwareFault::DisplayDioPin
+            | HardwareFault::DisplayInit
+            | HardwareFault::Adc1
+            | HardwareFault::MoistureChannel => (),
+        };
+        check(&HardwareFault::ALL, HARDWARE);
+        const TASK: usize = 3;
+        let _ = |f: TaskFault| match f {
+            TaskFault::Sensor | TaskFault::Display | TaskFault::Publish => (),
+        };
+        check(&TaskFault::ALL, TASK);
     }
 
     #[test]
