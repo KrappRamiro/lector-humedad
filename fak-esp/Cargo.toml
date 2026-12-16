@@ -32,6 +32,8 @@ tm1637-embedded-hal = { workspace = true, optional = true }
 tm1637 = ["dep:tm1637-embedded-hal"]
 # The capacitive soil moisture sensor, `moisture`.
 moisture = []
+# The buzzer that sounds the fault code in Morse, `buzzer`: active or passive.
+buzzer = []
 
 [lints]
 workspace = true

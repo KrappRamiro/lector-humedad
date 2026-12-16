@@ -19,6 +19,7 @@ use fak_core::{
 };
 use fak_esp::{
     adc,
+    buzzer::PassiveBuzzer,
     display::{
         self,
         tm1637::{Brightness, Tm1637Screen},
@@ -122,20 +123,33 @@ fn main() {
         )
     });
 
+    // The buzzer goes first, so a display failure, which can't show its code, still sounds it.
+    // A buzzer failure can only be logged.
+    // This board has a passive buzzer on GPIO10.
+    // For an active buzzer, comment out the `PassiveBuzzer` line and uncomment the `ActiveBuzzer` one.
+    let buzzer = PassiveBuzzer::new(
+        peripherals.ledc.timer0,
+        peripherals.ledc.channel0,
+        peripherals.pins.gpio10,
+    );
+    // let buzzer = fak_esp::buzzer::ActiveBuzzer::new(peripherals.pins.gpio10);
+    let mut buzzer =
+        buzzer.unwrap_or_else(|e| restart::fail_early(e.fault(), &anyhow::Error::from(e)));
+
     // Set up the display as early as possible, so later failures can show their code.
     let mut screen = block_on(Tm1637Screen::new(
         peripherals.pins.gpio5,
         peripherals.pins.gpio6,
         Brightness::L5,
     ))
-    .unwrap_or_else(|e| restart::fail_early(e.fault(), &anyhow::Error::from(e)));
+    .unwrap_or_else(|e| restart::fail_sounding(&mut buzzer, e.fault(), &anyhow::Error::from(e)));
     display::show_blocking(&mut screen, Readout::NoReading);
 
-    // From here on, every failure shows its code.
+    // From here on, every failure shows its code and sounds it.
     if let Err(e) =
         logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied())
     {
-        restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e));
+        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e));
     }
 
     log::info!("Welcome to lector humedad!");
@@ -145,6 +159,7 @@ fn main() {
     let sysloop = EspSystemEventLoop::take().unwrap_or_else(|e| {
         restart::fail(
             &mut screen,
+            &mut buzzer,
             Fault::Boot(BootFault::EventLoop),
             &anyhow::Error::new(e).context("taking the system event loop"),
         )
@@ -153,21 +168,27 @@ fn main() {
     let nvs = EspDefaultNvsPartition::take().unwrap_or_else(|e| {
         restart::fail(
             &mut screen,
+            &mut buzzer,
             Fault::Boot(BootFault::Nvs),
             &anyhow::Error::new(e).context("taking the default NVS partition"),
         )
     });
-    let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
+    let network =
+        network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs)).unwrap_or_else(|e| {
+            restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
+        });
 
-    let adc1 = adc::adc1(peripherals.adc1)
-        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
+    let adc1 = adc::adc1(peripherals.adc1).unwrap_or_else(|e| {
+        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
+    });
 
     // When choosing pins, remember:
     // - GPIO 0-4   --> ADC pins
     // - GPIO 9     --> Strapping pin (BOOT) (TRY TO AVOID, see links)
     // - GPIO 2,8   --> Strapping pin (BOOT) (TRY TO AVOID, see links)
     // - GPIO 20/21 --> UART RX/TX pins
+    // - GPIO 5,6   --> TM1637 display CLK/DIO
+    // - GPIO 10    --> Buzzer
     // See https://www.espboards.dev/blog/esp32-strapping-pins/
     // See https://esp32.com/viewtopic.php?p=83835
 
@@ -178,7 +199,9 @@ fn main() {
         &adc1,
         Duration::from_millis(100),
     )
-    .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
+    .unwrap_or_else(|e| {
+        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
+    });
     let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
@@ -205,5 +228,5 @@ fn main() {
     // Normally, the code just loops, and nothing reaches beyond here.
     // --- //
     // The tasks were dropped at the end of the block above, so `screen` is free again.
-    restart::fail(&mut screen, exit.fault, &exit.reason);
+    restart::fail(&mut screen, &mut buzzer, exit.fault, &exit.reason);
 }

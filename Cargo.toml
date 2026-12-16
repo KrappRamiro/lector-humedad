@@ -67,7 +67,7 @@ fak-core = {
 }
 fak-esp = {
   path = "fak-esp",
-  features = ["tm1637", "moisture"],
+  features = ["tm1637", "moisture", "buzzer"],
 }
 # ---
 

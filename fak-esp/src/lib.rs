@@ -115,6 +115,8 @@
 //! }
 //! ```
 pub mod adc;
+#[cfg(feature = "buzzer")]
+pub mod buzzer;
 pub mod display;
 pub mod logging;
 #[cfg(feature = "moisture")]

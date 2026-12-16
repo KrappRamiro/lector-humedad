@@ -38,6 +38,7 @@ pub enum DisplayError {
 impl DisplayError {
     /// The code of this failure.
     /// None of them reaches the display, because the display is what failed.
+    /// The buzzer sounds it, if the device set one up before the display.
     #[must_use]
     pub fn fault(&self) -> Fault {
         Fault::Hardware(match self {

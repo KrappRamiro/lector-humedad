@@ -232,16 +232,25 @@ pub enum HardwareFault {
     Adc1,
     /// The moisture sensor ADC channel, `E-49`.
     MoistureChannel,
+    /// Setting up the active buzzer pin, `E-50`.
+    BuzzerPin,
+    /// Setting up the LEDC timer of the passive buzzer, `E-51`.
+    BuzzerTimer,
+    /// Setting up the LEDC channel of the passive buzzer, `E-52`.
+    BuzzerChannel,
 }
 
 impl HardwareFault {
     /// Every variant, for the tests that check the code table.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::DisplayClkPin,
         Self::DisplayDioPin,
         Self::DisplayInit,
         Self::Adc1,
         Self::MoistureChannel,
+        Self::BuzzerPin,
+        Self::BuzzerTimer,
+        Self::BuzzerChannel,
     ];
 
     /// The number shown after `E-`.
@@ -253,6 +262,9 @@ impl HardwareFault {
             Self::DisplayInit => 0x42,
             Self::Adc1 => 0x48,
             Self::MoistureChannel => 0x49,
+            Self::BuzzerPin => 0x50,
+            Self::BuzzerTimer => 0x51,
+            Self::BuzzerChannel => 0x52,
         }
     }
 }
@@ -348,8 +360,10 @@ mod tests {
         use HardwareFault as H;
         let display = [H::DisplayClkPin, H::DisplayDioPin, H::DisplayInit];
         let adc = [H::Adc1, H::MoistureChannel];
+        let buzzer = [H::BuzzerPin, H::BuzzerTimer, H::BuzzerChannel];
         assert!(all_in(display.map(H::code), 0x40..=0x47));
         assert!(all_in(adc.map(H::code), 0x48..=0x4F));
+        assert!(all_in(buzzer.map(H::code), 0x50..=0x57));
     }
 
     #[test]
@@ -397,6 +411,9 @@ mod tests {
         assert_eq!(HardwareFault::DisplayInit.code(), 0x42);
         assert_eq!(HardwareFault::Adc1.code(), 0x48);
         assert_eq!(HardwareFault::MoistureChannel.code(), 0x49);
+        assert_eq!(HardwareFault::BuzzerPin.code(), 0x50);
+        assert_eq!(HardwareFault::BuzzerTimer.code(), 0x51);
+        assert_eq!(HardwareFault::BuzzerChannel.code(), 0x52);
         assert_eq!(TaskFault::Sensor.code(), 0x70);
         assert_eq!(TaskFault::Display.code(), 0x71);
         assert_eq!(TaskFault::Publish.code(), 0x72);
@@ -410,7 +427,7 @@ mod tests {
         const WIFI: usize = 12;
         const SNTP: usize = 3;
         const MQTT: usize = 4;
-        const HARDWARE: usize = 5;
+        const HARDWARE: usize = 8;
         const TASK: usize = 3;
         fn check<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], count: usize) {
             assert_eq!(all.len(), count);
@@ -456,7 +473,10 @@ mod tests {
             | HardwareFault::DisplayDioPin
             | HardwareFault::DisplayInit
             | HardwareFault::Adc1
-            | HardwareFault::MoistureChannel => (),
+            | HardwareFault::MoistureChannel
+            | HardwareFault::BuzzerPin
+            | HardwareFault::BuzzerTimer
+            | HardwareFault::BuzzerChannel => (),
         };
         check(&HardwareFault::ALL, HARDWARE);
         let _ = |f: TaskFault| match f {
