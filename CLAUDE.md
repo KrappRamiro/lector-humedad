@@ -129,6 +129,9 @@ asking.
   rejected value fails the build, and a flash right after it writes the
   previous binary, so the board shows a normal boot. Check that the build
   passed before flashing.
+- Read at least 75 s of serial log for a setup failure test. The first
+  WiFi association attempt often times out after 19 s, and SNTP and MQTT
+  each wait 30 s, so a shorter window ends before the `E-NN` line.
 
 ### Working style
 
