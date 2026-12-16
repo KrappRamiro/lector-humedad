@@ -16,8 +16,11 @@ publish.workspace = true
 remote_component = { name = "espressif/mqtt", version = "1.1.0" }
 
 [dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
 embassy-time.workspace = true
-esp-idf-svc.workspace = true
+# `critical-section` backs `CriticalSectionRawMutex`, and `embassy-time-driver` backs `with_timeout` and `Ticker`.
+esp-idf-svc = { workspace = true, features = ["critical-section", "embassy-time-driver"] }
 fak-core = { path = "../fak-core" }
 log.workspace = true
 thiserror.workspace = true

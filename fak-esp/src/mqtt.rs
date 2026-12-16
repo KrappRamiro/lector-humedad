@@ -1,4 +1,4 @@
-use anyhow::Context as _;
+//! MQTT 5 client that publishes the device's availability and its readings.
 use embassy_futures::select::{Either, select};
 use embassy_sync::channel::Channel;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -13,12 +13,41 @@ use esp_idf_svc::mqtt::client::{
     QoS,
 };
 use esp_idf_svc::sys::{
-    esp, esp_mqtt5_client_set_publish_property, esp_mqtt5_publish_property_config_t,
+    EspError, esp, esp_mqtt5_client_set_publish_property, esp_mqtt5_publish_property_config_t,
 };
 use fak_core::gauge::Gauge;
 use fak_core::topics::{availability_topic, reading_topic};
 use fak_core::{payload, topics::DeviceId};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Where the broker is and how to log in.
+/// The user name is the device ID.
+#[derive(Clone, Copy)]
+pub struct Broker<'a> {
+    /// Host name or IP address of the broker.
+    pub host: &'a str,
+    /// TCP port of the broker.
+    pub port: u16,
+    /// Password of the device's MQTT user.
+    pub password: &'a str,
+}
+
+/// Why the MQTT client couldn't start or connect.
+#[derive(Debug, thiserror::Error)]
+pub enum MqttError {
+    /// esp-mqtt refused to create the client.
+    #[error("creating the MQTT client")]
+    Client(#[source] EspError),
+    /// The thread that publishes for the client couldn't be spawned.
+    #[error("spawning the MQTT thread")]
+    Thread(#[source] std::io::Error),
+    /// The broker didn't accept the connection in time.
+    #[error("the broker didn't accept the connection within {secs} s")]
+    ConnectTimeout {
+        /// The timeout that ran out, in seconds.
+        secs: u64,
+    },
+}
 
 /// A reading waiting to be published by the MQTT thread.
 /// `payload` is the JSON body, already built by `payload::reading`.
@@ -31,8 +60,8 @@ struct QueuedReading {
 /// `start` builds one per client and leaks it, so each client has its own signals and queue.
 struct Shared {
     /// Raised when the client connects.
-    /// Read by `MqttHandle::wait_connected`, which main's `run()` calls once during boot.
-    /// It blocks the setup until the first connection, or fails after 30 seconds.
+    /// Read by `MqttHandle::wait_connected`, which the caller runs once during boot.
+    /// It blocks until the first connection, or fails after the timeout given to `wait_connected`.
     /// Nothing resets it, so `wait_connected` only answers "did it connect at least once".
     connected: Signal<CriticalSectionRawMutex, ()>,
     /// Raised when the client connects.
@@ -102,6 +131,12 @@ pub struct MqttHandle {
     shared: &'static Shared,
 }
 
+impl std::fmt::Debug for MqttHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MqttHandle").finish_non_exhaustive()
+    }
+}
+
 impl MqttHandle {
     /// Queues a reading for the MQTT thread. It never waits.
     /// If the queue is full, it drops the reading and logs a warning.
@@ -121,10 +156,13 @@ impl MqttHandle {
     ///
     /// # Errors
     ///
-    /// Returns an error if the client hasn't connected within `timeout`.
-    pub fn wait_connected(&self, timeout: embassy_time::Duration) -> anyhow::Result<()> {
-        block_on(with_timeout(timeout, self.shared.connected.wait()))
-            .map_err(|_| anyhow::anyhow!("MQTT connect timeout"))
+    /// Returns [`MqttError::ConnectTimeout`] if the client hasn't connected within `timeout`.
+    pub fn wait_connected(&self, timeout: embassy_time::Duration) -> Result<(), MqttError> {
+        block_on(with_timeout(timeout, self.shared.connected.wait())).map_err(|_| {
+            MqttError::ConnectTimeout {
+                secs: timeout.as_secs(),
+            }
+        })
     }
 }
 
@@ -132,21 +170,21 @@ impl MqttHandle {
 ///
 /// Each call leaks one small `Shared` struct, because the thread that uses it runs forever.
 /// Call it once per boot.
-pub fn start(
-    device_id: &DeviceId,
-    host: &str,
-    port: u16,
-    password: &str,
-) -> anyhow::Result<MqttHandle> {
-    let url = format!("mqtt://{host}:{port}");
+///
+/// # Errors
+///
+/// Returns [`MqttError::Client`] if esp-mqtt can't create the client,
+/// and [`MqttError::Thread`] if the publishing thread can't be spawned.
+pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, MqttError> {
+    let url = format!("mqtt://{}:{}", broker.host, broker.port);
     log::info!("connecting to the MQTT broker at {url}");
     let availability = availability_topic(device_id);
-    let config = client_config(device_id, password, &availability);
+    let config = client_config(device_id, broker.password, &availability);
     // One `Shared` per client, leaked to get a `&'static`.
     // `start` runs once per boot and the thread runs forever, so nothing would ever free it.
     let shared: &'static Shared = Box::leak(Box::new(Shared::new()));
     let client = EspMqttClient::new_cb(&url, &config, move |event| on_event(shared, event))
-        .context("Creating MQTT client")?;
+        .map_err(MqttError::Client)?;
 
     let thread_device_id = device_id.clone();
     // TODO: supervise this thread. It drops the JoinHandle, so if the thread panics the client
@@ -155,7 +193,7 @@ pub fn start(
     std::thread::Builder::new()
         .stack_size(6144)
         .spawn(move || mqtt_thread(client, &thread_device_id, shared))
-        .context("Spawning MQTT thread")?;
+        .map_err(MqttError::Thread)?;
 
     Ok(MqttHandle { shared })
 }
@@ -175,10 +213,10 @@ pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle) {
     }
 }
 
-/// El thread que maneja toda la interaccion con el broker MQTT.
+/// The thread that handles every interaction with the MQTT broker.
 fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared: &Shared) -> ! {
     let availability = availability_topic(device_id);
-    // EspMqttClient::publish todavia no tiene la posibilidad de enviar propiedades de MQTT 5, asi que hay que hacerlo a manopla
+    // EspMqttClient::publish can't send MQTT 5 properties yet, so they are set through the C API.
     let online_props: &'static esp_mqtt5_publish_property_config_t =
         Box::leak(Box::new(esp_mqtt5_publish_property_config_t::default()));
     let reading_props: &'static esp_mqtt5_publish_property_config_t =
@@ -204,26 +242,15 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared:
                 // publish, so it has to outlive the call. It only reads through it. Setting it before
                 // every publish matters because the pointer stays in the client until replaced: a later
                 // reading publish sets its own properties, and `online` must not reuse those.
-                let result = esp!(unsafe {
+                if let Err(e) = esp!(unsafe {
                     esp_mqtt5_client_set_publish_property(client.handle(), online_props)
-                })
-                .context("setting the online publish properties")
-                .and_then(|()| {
-                    client
-                        .publish(&availability, QoS::AtLeastOnce, true, body.as_bytes())
-                        .map(|_| ())
-                        .context("publishing online")
-                });
-                match result {
-                    Ok(()) => log::info!("published online"),
-                    Err(e) => {
-                        // The signal was already consumed. Raise it again, or no `online` is ever sent
-                        // and the retained availability topic stays `offline` while the device runs.
-                        // The pause keeps a persistent failure from spinning this loop.
-                        log::warn!("online failed, retrying in 1 s: {e:#}");
-                        FreeRtos::delay_ms(1000);
-                        shared.online_requested.signal(());
-                    }
+                }) {
+                    retry_online(shared, "setting the online publish properties", e);
+                    continue;
+                }
+                match client.publish(&availability, QoS::AtLeastOnce, true, body.as_bytes()) {
+                    Ok(_) => log::info!("published online"),
+                    Err(e) => retry_online(shared, "publishing online", e),
                 }
             }
 
@@ -236,7 +263,7 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared:
                 if let Err(e) = esp!(unsafe {
                     esp_mqtt5_client_set_publish_property(client.handle(), reading_props)
                 }) {
-                    log::error!("Setting the reading publish properties: {e:#}");
+                    log::error!("setting the reading publish properties: {e}");
                     continue;
                 }
 
@@ -247,4 +274,14 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared:
             }
         }
     }
+}
+
+/// Logs a failed `online` publish and asks the thread to try again in 1 s.
+fn retry_online(shared: &Shared, step: &str, e: EspError) {
+    // The signal was already consumed.
+    // Raise it again, or no `online` is ever sent and the retained availability topic stays `offline` while the device runs.
+    // The pause keeps a persistent failure from spinning this loop.
+    log::warn!("online failed while {step}, retrying in 1 s: {e}");
+    FreeRtos::delay_ms(1000);
+    shared.online_requested.signal(());
 }

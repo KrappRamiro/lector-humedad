@@ -4,7 +4,6 @@
 mod config;
 mod display;
 mod moisture_sensor;
-mod mqtt;
 
 use crate::{
     display::{Draw, TM1637Screen},
@@ -26,7 +25,7 @@ use esp_idf_svc::{
 use fak_core::{
     fault::Fault, gauge::Gauge, moisture::Calibration, readout::Readout, topics::DeviceId,
 };
-use fak_esp::{logging, restart, sntp, wifi};
+use fak_esp::{logging, mqtt, restart, sntp, wifi};
 use std::{convert::Infallible, pin::Pin};
 use tm1637_embedded_hal::{Brightness, TM1637Builder};
 
@@ -46,7 +45,6 @@ const DEBUG_TARGETS: &[&str] = &[
     "lector_humedad",
     "lector_humedad::display",
     //"lector_humedad::moisture_sensor",
-    "lector_humedad::mqtt",
 ];
 
 /// How long boot waits for the MQTT broker to accept the connection before `run` fails.
@@ -94,8 +92,12 @@ async fn wifi_task(wifi: &mut EspWifi<'static>) {
 /// Starts the MQTT client and waits for the broker to accept the connection.
 fn connect_mqtt(device_id: &DeviceId) -> anyhow::Result<mqtt::MqttHandle> {
     let port: u16 = config::MQTT_PORT.parse().context("Parsing the MQTT port")?;
-    let mqtt = mqtt::start(device_id, config::MQTT_HOST, port, config::MQTT_PASSWORD)
-        .context("starting the MQTT client")?;
+    let broker = mqtt::Broker {
+        host: config::MQTT_HOST,
+        port,
+        password: config::MQTT_PASSWORD,
+    };
+    let mqtt = mqtt::start(device_id, broker).context("starting the MQTT client")?;
     mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
         .context("waiting for the MQTT broker")?;
     Ok(mqtt)

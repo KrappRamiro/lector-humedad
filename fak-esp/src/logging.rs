@@ -6,7 +6,12 @@ use log::LevelFilter;
 use thiserror::Error;
 
 /// Modules of this crate that will print debug logs
-pub const MODULES: &[&str] = &["fak_esp::restart", "fak_esp::sntp", "fak_esp::wifi"];
+pub const MODULES: &[&str] = &[
+    "fak_esp::mqtt",
+    "fak_esp::restart",
+    "fak_esp::sntp",
+    "fak_esp::wifi",
+];
 
 // Log levels are global ESP-IDF state: `set_target_level` calls `esp_log_level_set`,
 // so this filter controls the logger that `install` registers, even though it is a separate value.

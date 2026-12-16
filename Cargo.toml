@@ -50,7 +50,6 @@ name = "lector-humedad"
 [dependencies]
 anyhow = "1.0"
 embassy-futures.workspace = true
-embassy-sync.workspace = true
 # Remove `generic-queue-8` if you plan to use `embassy-time` WITH `embassy-executor`
 embassy-time = {
   workspace = true,
