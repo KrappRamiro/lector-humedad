@@ -125,6 +125,10 @@ asking.
 
 ### Build and manifests
 
+- `cargo test` fails to link (`ldproxy`) even inside `fak-core/`, because `.cargo/config.toml` sets the ESP target for the whole workspace.
+  Run host tests with `cargo test-core`, and host clippy with `--target x86_64-unknown-linux-gnu`.
+- The gate does not fail on pedantic clippy warnings.
+  Run `devenv shell clippy-pedantic` before committing and check it prints no warnings.
 - Editing `package.metadata.esp-idf-sys` doesn't rerun the ESP-IDF build,
   because no `esp-idf-sys` rerun rule tracks `Cargo.toml`. Fix:
   `touch sdkconfig.defaults`, rebuild debug and release, and check

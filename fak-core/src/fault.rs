@@ -373,14 +373,19 @@ mod tests {
     #[test]
     fn all_lists_every_variant() {
         // Each match names every variant and has no `_` arm.
-        // A new variant breaks the build at its match, so update `COUNT` and `ALL` beside it.
+        // A new variant breaks the build at its match, so update that area's count below and its `ALL`.
+        const BOOT: usize = 4;
+        const WIFI: usize = 12;
+        const SNTP: usize = 3;
+        const MQTT: usize = 3;
+        const HARDWARE: usize = 5;
+        const TASK: usize = 3;
         fn check<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], count: usize) {
             assert_eq!(all.len(), count);
             for (i, a) in all.iter().enumerate() {
                 assert!(!all[..i].contains(a), "{a:?} is listed twice");
             }
         }
-        const BOOT: usize = 4;
         let _ = |f: BootFault| match f {
             BootFault::LogLevels
             | BootFault::Peripherals
@@ -388,7 +393,6 @@ mod tests {
             | BootFault::Nvs => (),
         };
         check(&BootFault::ALL, BOOT);
-        const WIFI: usize = 12;
         let _ = |f: WifiFault| match f {
             WifiFault::CreateDriver
             | WifiFault::WrapDriver
@@ -404,17 +408,14 @@ mod tests {
             | WifiFault::LinkLost => (),
         };
         check(&WifiFault::ALL, WIFI);
-        const SNTP: usize = 3;
         let _ = |f: SntpFault| match f {
             SntpFault::Start | SntpFault::Timeout | SntpFault::Clock => (),
         };
         check(&SntpFault::ALL, SNTP);
-        const MQTT: usize = 3;
         let _ = |f: MqttFault| match f {
             MqttFault::Client | MqttFault::Thread | MqttFault::BrokerTimeout => (),
         };
         check(&MqttFault::ALL, MQTT);
-        const HARDWARE: usize = 5;
         let _ = |f: HardwareFault| match f {
             HardwareFault::DisplayClkPin
             | HardwareFault::DisplayDioPin
@@ -423,7 +424,6 @@ mod tests {
             | HardwareFault::MoistureChannel => (),
         };
         check(&HardwareFault::ALL, HARDWARE);
-        const TASK: usize = 3;
         let _ = |f: TaskFault| match f {
             TaskFault::Sensor | TaskFault::Display | TaskFault::Publish => (),
         };
