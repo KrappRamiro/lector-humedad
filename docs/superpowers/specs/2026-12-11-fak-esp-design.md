@@ -3,6 +3,36 @@
 Status: draft, 2026-12-11. Implementation plan:
 `docs/superpowers/plans/2026-12-11-fak-esp.md`.
 
+Implemented on 2026-12-15, on branch `feat/fak-esp`. The text below is kept
+as it was written. These things differ in the code:
+
+- `missing_docs` is a workspace lint (`[workspace.lints.rust]` in the root
+  `Cargo.toml`), not `#![warn(missing_docs)]` in `fak-esp/src/lib.rs`
+  (section 9). It also covers `fak-core` and the binary.
+- `fak-esp/Cargo.toml` has no `description`, and its features use `#`
+  comments after `[dependencies]` (section 4).
+- `logging::install` can panic if a logger is already installed: the
+  `esp-idf-svc` logger unwraps `set_logger` (section 7 says it can't fail).
+- `LoggingError::SetLevel` has the field `log_target`, and the messages of
+  `LoggingError` and `SntpError` start with "can't ..." or say "the
+  deadline of {ms} ms" (section 7).
+- `MqttHandle::wait_connected` raises the `connected` signal again after it
+  succeeds, so every later call returns at once (section 7).
+- `SampleError` prints its cause in the message ("reading the ADC: {0}"),
+  because `run` logs only that error and never walks its source chain
+  (section 7).
+- `main.rs` adds the step to the boot errors that are a bare `EspError`
+  (`.context("taking the peripherals")` and three more), so the log names
+  the step, not only the code (section 7 passes `e.into()`).
+- `MoistureGauge` and `Tm1637Screen` have no `Debug` (section 9, C-DEBUG).
+- `Brightness` is re-exported at `fak_esp::display::tm1637::Brightness`, not
+  at the crate root (section 7).
+- The `MQTT_PORT` panic message reads "CFG_MQTT_PORT must be a u16: build.rs
+  writes it from cfg.toml `mqtt_port`" (section 7).
+- Board tests not run: the access point off for more than 3 minutes
+  (`E-21`, plan Task 5 Steps 4-5 and Task 13 Step 7) and the physical
+  display checks (plan Task 11 Step 8).
+
 This document describes a third workspace crate, `fak-esp`: a library that
 holds every piece of firmware code that another fak device could reuse. After
 the change, the `lector-humedad` binary keeps only what makes it this device:
@@ -57,7 +87,8 @@ One library crate, `fak-esp/`, with these modules:
 
 | Module | Feature | Contents |
 |---|---|---|
-| `restart` | none | `fail_and_restart` |
+| `restart` | none | `fail_and_restart`, `fail_early`, `fail` |
+| `adc` | none | `adc1`, `AdcError` |
 | `logging` | none | `install`, `set_debug_targets`, `MODULES` |
 | `wifi` | none | `connect`, `monitor`, `Credentials`, `WifiError` |
 | `sntp` | none | `sync`, `SntpError` |
@@ -65,7 +96,7 @@ One library crate, `fak-esp/`, with these modules:
 | `network` | none | `setup`, `Network`, `Config`, `SetupError` |
 | `display` | none | `Draw`, `display_loop`, `show_blocking` |
 | `display::tm1637` | `tm1637` | `Tm1637Screen`, `DisplayError` |
-| `moisture` | `moisture` | `MoistureSensor`, `MoistureGauge`, `MoistureError` |
+| `moisture` | `moisture` | `MoistureSensor`, `MoistureError` (the gauge is `fak_core::gauge::LatestGauge`) |
 
 - Pro: one manifest, one place to look. A device without a TM1637 doesn't
   compile `tm1637-embedded-hal`.
@@ -73,6 +104,7 @@ One library crate, `fak-esp/`, with these modules:
   `MoistureSensor`, so the guarantee "only the sensor writes the gauge"
   survives the move (workspace spec, section 4, "Move decisions, not
   stateful structs").
+  Superseded by the review fixes: `MoistureGauge` became the generic `fak_core::gauge::LatestGauge`, whose `store` is public so any sensor can use it.
 - Con: features add a build combination (no features) that
   `--all-features` never compiles. Section 10 adds one gate line for it.
 
@@ -310,7 +342,13 @@ pair (`double_must_use`).
 ```rust
 /// Logs `reason`, waits 10 s, and restarts the chip. Called by the binary, never by `fak-esp`.
 pub fn fail_and_restart(reason: &dyn core::fmt::Debug) -> !;
+/// Before the display is up: logs `failed with code {fault}: {reason:?}`, then `fail_and_restart`.
+pub fn fail_early(fault: Fault, reason: &dyn core::fmt::Debug) -> !;
+/// Once the display is up: shows the code on `screen`, then the same as `fail_early`.
+pub fn fail(screen: &mut impl Draw, fault: Fault, reason: &dyn core::fmt::Debug) -> !;
 ```
+
+`fail` and `fail_early` are two functions, not one with an `Option` screen: a bare `None` would need a type annotation, and a device without a display has no `Draw` type to name.
 
 It takes `&dyn Debug` instead of `&anyhow::Error`, so `anyhow` stays out of
 the library's API. `anyhow::Error`'s `Debug` prints the whole cause chain,
@@ -427,6 +465,8 @@ pub fn connect(
     modem: Modem<'static>,
     sysloop: EspSystemEventLoop,
     nvs: Option<EspDefaultNvsPartition>,
+    // In units of 0.25 dBm, valid range 8 to 84. `None` skips `esp_wifi_set_max_tx_power`.
+    max_tx_power: Option<i8>,
 ) -> Result<EspWifi<'static>, WifiError>;
 
 /// Watches the link forever. Returns only when it stayed down for `DOWN_LIMIT`.
@@ -476,6 +516,7 @@ pub struct MqttHandle { shared: &'static Shared }
 impl MqttHandle {
     pub fn wait_connected(&self, timeout: Duration) -> Result<(), MqttError>;
     pub fn send_reading(&self, name: &'static str, payload: String);
+    pub fn receive_command(&self) -> impl Future<Output = Command>;
 }
 
 impl MqttError {
@@ -484,8 +525,8 @@ impl MqttError {
     pub fn fault(&self) -> Fault;
 }
 
-pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, MqttError>;
-pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle);
+pub fn start(device_id: &DeviceId, broker: Broker<'_>, commands: &'static [&'static str]) -> Result<MqttHandle, MqttError>;
+pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle, interval: embassy_time::Duration);
 ```
 
 #### The `static` signals in a library
@@ -546,6 +587,26 @@ The 60 s publish interval and the 180 s message expiry stay constants of
 the module: the expiry is three intervals, and making one configurable
 without the other would break that link.
 
+### Commands
+
+A device receives commands on `fak/v1/devices/{device_id}/commands/{name}`.
+`fak_core::topics` builds the topic (`command_topic`) and reads the name back (`command_name`, `None` for another device, another topic, an empty name or an extra segment).
+
+```rust
+pub struct Command { pub name: &'static str, pub payload: Vec<u8> }
+```
+
+- The device lists the names it accepts in `network::Config::commands`, a `&'static [&'static str]` that goes to `mqtt::start`.
+  `Command::name` is the matching entry of that list, so no `String` is allocated.
+- On every Connected, the MQTT thread subscribes to each command topic with QoS 1, then publishes `online`.
+  The session is persistent, but a broker restarted without persistence forgets the subscriptions.
+- Each subscribe sets the MQTT 5 option "retain handling 2" (`retain_handle = 2` in `esp_mqtt5_subscribe_property_config_t`), so the broker sends no retained message at subscribe time and a retained command never runs again on reconnect.
+- A failed subscribe logs a warning and signals the thread again after 1 s, like a failed `online` publish. It gets no fault code: it never stops the device.
+- The event callback queues each command (4 at most; when full it drops the new one with a warning). Chunked messages are dropped: commands are small.
+  A task reads them with `MqttHandle::receive_command().await`.
+- Publishers send commands without retain and with a message expiry.
+  The persistent session (`session_expiry_interval` of 300 s) keeps QoS 1 commands sent while the device was offline and delivers them up to 5 minutes late.
+
 ### `fak_esp::network`
 
 ```rust
@@ -554,10 +615,17 @@ pub struct Config<'a> {
     pub wifi: wifi::Credentials<'a>,
     pub sntp_server: &'a str,
     pub broker: mqtt::Broker<'a>,
+    /// In units of 0.25 dBm. `None` leaves the driver default.
+    pub wifi_max_tx_power: Option<i8>,
+    /// The command names the device accepts (section "Commands").
+    pub commands: &'static [&'static str],
 }
 
-/// What setup hands over. Never drop it: it holds the WiFi driver, the SNTP client, and the MQTT handle.
+/// What setup hands over: the WiFi driver, the SNTP client, and the MQTT handle.
+/// `setup` leaks it, so it can't be dropped.
 pub struct Network {
+    /// Derived from the station MAC, used in every topic.
+    pub device_id: DeviceId,
     pub wifi: EspWifi<'static>,
     pub mqtt: mqtt::MqttHandle,
     _sntp: EspSntp<'static>,
@@ -582,7 +650,7 @@ impl SetupError {
 }
 
 pub fn setup(config: &Config<'_>, modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: Option<EspDefaultNvsPartition>)
-    -> Result<Network, SetupError>;
+    -> Result<&'static mut Network, SetupError>;
 ```
 
 This replaces `SetupFailure`, `connect_wifi`, `connect_mqtt`, and
@@ -706,26 +774,21 @@ mod config;
 
 const MOISTURE_SENSOR_01_CALIBRATION: Calibration = /* unchanged */;
 const DEBUG_TARGETS: &[&str] = &["lector_humedad"];
+const WIFI_MAX_TX_POWER: i8 = 30;
 
 const NETWORK: network::Config<'static> = network::Config {
     wifi: wifi::Credentials { ssid: config::WIFI_SSID, password: config::WIFI_PASSWORD },
     sntp_server: config::SNTP_SERVER,
     broker: mqtt::Broker { host: config::MQTT_HOST, port: config::MQTT_PORT, password: config::MQTT_PASSWORD },
+    // The Super Mini antenna workaround: 30, so 7 dBm after the driver rounds it.
+    wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
+    commands: &[],
 };
+
+const PUBLISH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Why a task stopped. Tasks run forever; ending is a fault.
 struct TaskExit { fault: Fault, reason: anyhow::Error }
-
-/// Before the display is up: log the code and restart.
-fn fail_early(fault: Fault, reason: anyhow::Error) -> ! {
-    restart::fail_and_restart(&reason.context(format!("failed with code {fault}")));
-}
-
-/// After the display is up: show the code, log it, and restart.
-fn fail(screen: &mut Tm1637Screen, fault: Fault, reason: anyhow::Error) -> ! {
-    display::show_blocking(screen, Readout::Fault(fault));
-    restart::fail_and_restart(&reason.context(format!("failed with code {fault}")));
-}
 
 async fn wifi_task(wifi: &mut EspWifi<'static>) -> TaskExit {
     let Err(e) = wifi::monitor(wifi).await;
@@ -737,44 +800,45 @@ fn main() {
     logging::install();
 
     let peripherals = Peripherals::take()
-        .unwrap_or_else(|e| fail_early(Fault::Boot(BootFault::Peripherals), e.into()));
+        .unwrap_or_else(|e| restart::fail_early(Fault::Boot(BootFault::Peripherals), &anyhow::Error::new(e).context("taking the peripherals")));
     let mut screen = block_on(Tm1637Screen::new(peripherals.pins.gpio5, peripherals.pins.gpio6, Brightness::L5))
-        .unwrap_or_else(|e| fail_early(e.fault(), e.into()));
+        .unwrap_or_else(|e| restart::fail_early(e.fault(), &anyhow::Error::from(e)));
     display::show_blocking(&mut screen, Readout::NoReading);
 
     // From here on, every failure shows its code.
     if let Err(e) = logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied()) {
-        fail(&mut screen, e.fault(), e.into());
+        restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e));
     }
     log::info!("Welcome to lector humedad!");
     log::info!("MQTT host: {}", config::MQTT_HOST);
     log::info!("WiFi SSID: {}", config::WIFI_SSID);
 
     let sysloop = EspSystemEventLoop::take()
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Boot(BootFault::EventLoop), e.into()));
+        .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::EventLoop), &anyhow::Error::new(e).context("taking the system event loop")));
     let nvs = EspDefaultNvsPartition::take()
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Boot(BootFault::Nvs), e.into()));
-    let mut net = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-        .unwrap_or_else(|e| fail(&mut screen, e.fault(), e.into()));
+        .unwrap_or_else(|e| restart::fail(&mut screen, Fault::Boot(BootFault::Nvs), &anyhow::Error::new(e).context("taking the default NVS partition")));
+    // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up.
+    let net = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
 
-    let adc1 = AdcDriver::new(peripherals.adc1)
-        .unwrap_or_else(|e| fail(&mut screen, Fault::Hardware(HardwareFault::Adc1), e.into()));
-    let moisture_gauge = MoistureGauge::new("moisture-01");
+    let adc1 = adc::adc1(peripherals.adc1)
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
+    let moisture_gauge = LatestGauge::new("moisture-01");
     let mut moisture_sensor = MoistureSensor::new(MOISTURE_SENSOR_01_CALIBRATION, peripherals.pins.gpio0, &adc1, Duration::from_millis(100))
-        .unwrap_or_else(|e| fail(&mut screen, e.fault(), e.into()));
+        .unwrap_or_else(|e| restart::fail(&mut screen, e.fault(), &anyhow::Error::from(e)));
     let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
 
     let exit = {
         let tasks: [Pin<Box<dyn Future<Output = TaskExit> + '_>>; 4] = [
             Box::pin(async { moisture_sensor.run(&moisture_gauge).await; ended(TaskFault::Sensor) }),
             Box::pin(async { display::display_loop(&moisture_gauge, &mut screen).await; ended(TaskFault::Display) }),
-            Box::pin(async { mqtt::publish_loop(&gauges, &net.mqtt).await; ended(TaskFault::Publish) }),
+            Box::pin(async { mqtt::publish_loop(&gauges, &net.mqtt, PUBLISH_INTERVAL).await; ended(TaskFault::Publish) }),
             Box::pin(wifi_task(&mut net.wifi)),
         ];
         block_on(select_array(tasks)).0
     };
     // The tasks are dropped here, so `screen` is free again.
-    fail(&mut screen, exit.fault, exit.reason);
+    restart::fail(&mut screen, exit.fault, &exit.reason);
 }
 
 /// The exit of a task that should never end.
@@ -785,7 +849,7 @@ fn ended(fault: TaskFault) -> TaskExit {
 
 - `run()` and its `anyhow::Result<Infallible>` go away. Each failure is
   handled where it happens, because each has its own code, and the
-  display must be passed to `fail`. `unwrap_or_else` with a closure that
+  display must be passed to `restart::fail`. `unwrap_or_else` with a closure that
   returns `!` gives the success value back without a `match` per step.
 - `TASK_NAMES` goes away: each task's exit carries its own code, so the
   index from `select_array` isn't needed, and the second list that had to
@@ -819,7 +883,9 @@ fn ended(fault: TaskFault) -> TaskExit {
 - `src/config.rs` stays. `src/wifi.rs`, `src/sntp.rs`, `src/mqtt.rs`,
   `src/logging.rs`, `src/restart.rs`, `src/display.rs`, and
   `src/moisture_sensor.rs` are gone at the end.
-- Every error reaches `fail_and_restart` as an `anyhow::Error` (`.into()`).
+- Every error reaches `restart::fail` or `restart::fail_early` as an `&anyhow::Error`.
+  Both take `&dyn Debug`, so the binary keeps `anyhow` and the library doesn't depend on it.
+  They log `failed with code E-NN:` followed by the error.
   The derived `Debug` of a `thiserror` enum prints the variant and its
   fields; `anyhow::Error`'s `Debug` prints the messages and the cause
   chain, which is what the log shows today.
@@ -834,12 +900,15 @@ and `main.rs` maps whole steps to them: anything in `connect_wifi` is
 (`main.rs:103-130`). Failures outside `setup_network` show no code at all.
 After this change every failure that stops the device has its own code,
 `E-NN`, and the code says which step failed without the serial log.
+A device task with no shared `TaskFault` variant uses a `DeviceFault`.
 
 ### Inventory and code table
 
 Every failure in today's `src/` that ends setup or restarts the device.
 "Shown" says whether the display can show it. Codes are grouped in tens per
 area, with free numbers left in each area for later failures.
+
+Historical, with the old decimal codes: since 2026-12-16 the codes are hex and numbered differently. The current table is `fak-core/src/fault.rs`. The `Today` column points to files before the fak-esp split.
 
 | Code | Area | Failure | Today (`file:line`) | Shown |
 |---|---|---|---|---|

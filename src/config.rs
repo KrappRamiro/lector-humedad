@@ -4,6 +4,11 @@
 pub const WIFI_SSID: &str = env!("CFG_WIFI_SSID");
 pub const WIFI_PASSWORD: &str = env!("CFG_WIFI_PASSWORD");
 pub const MQTT_HOST: &str = env!("CFG_MQTT_HOST");
-pub const MQTT_PORT: &str = env!("CFG_MQTT_PORT");
+/// The broker port, parsed at compile time.
+/// `build.rs` writes it from a `u16`, so a failed parse here is a bug in `build.rs`, and it stops the build.
+pub const MQTT_PORT: u16 = match u16::from_str_radix(env!("CFG_MQTT_PORT"), 10) {
+    Ok(port) => port,
+    Err(_) => panic!("CFG_MQTT_PORT must be a u16: build.rs writes it from cfg.toml `mqtt_port`"),
+};
 pub const MQTT_PASSWORD: &str = env!("CFG_MQTT_PASSWORD");
 pub const SNTP_SERVER: &str = env!("CFG_SNTP_SERVER");

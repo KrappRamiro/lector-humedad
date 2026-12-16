@@ -1,13 +1,16 @@
+//! The device ID and the MQTT topics built from it.
+
 use core::fmt::Display;
 use core::fmt::Write;
 
 /// Identifies one device via its WiFi MAC as lowercase hex, without any separators at all.
-/// La especificación de MQTT 3.1.1 (sección 3.1.3.1) obliga al broker a aceptar client IDs de 1 a 23 bytes con solo 0-9a-zA-Z.
-/// Cualquier otro carácter, incluido -, el broker puede aceptarlo pero no está obligado.
+/// The MQTT 3.1.1 specification (section 3.1.3.1) requires the broker to accept client IDs of 1 to 23 bytes with only 0-9a-zA-Z.
+/// Any other character, including -, may be accepted by the broker, but it is not required to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceId(String);
 
 impl DeviceId {
+    /// Builds the ID from the 6 bytes of a MAC address, for example `a1b2c3d4e5f6`.
     #[must_use]
     pub fn from_mac(mac: [u8; 6]) -> Self {
         let mut id = String::with_capacity(12);
@@ -42,14 +45,38 @@ pub fn reading_topic(device_id: &DeviceId, name: &str) -> String {
     format!("fak/v1/devices/{device_id}/readings/{name}")
 }
 
+/// Topic of one command sent to the device, `fak/v1/devices/{device_id}/commands/{name}`.
+#[must_use]
+pub fn command_topic(device_id: &DeviceId, name: &str) -> String {
+    format!("fak/v1/devices/{device_id}/commands/{name}")
+}
+
+/// Whether `name` can be a command name: not empty, and without `/`, `+` or `#`.
+/// A `/` would add a topic level, and `+` or `#` would make the subscribe filter a wildcard.
+#[must_use]
+pub fn is_command_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '+', '#'])
+}
+
+/// The `{name}` segment of `topic` when it is a command topic of this device, else `None`.
+/// An empty name, or a name that holds another `/`, is not a command.
+#[must_use]
+pub fn command_name<'t>(device_id: &DeviceId, topic: &'t str) -> Option<&'t str> {
+    let name = topic
+        .strip_prefix("fak/v1/devices/")?
+        .strip_prefix(device_id.as_str())?
+        .strip_prefix("/commands/")?;
+    is_command_name(name).then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     // {:02x}
     //   │││
-    //   ││└─ x  : hexadecimal en minúscula (X sería mayúscula)
-    //   │└── 2  : ancho mínimo 2 caracteres
-    //   └─── 0  : rellenar con ceros a la izquierda, no con espacios
+    //   ││└─ x  : lowercase hexadecimal (X would be uppercase)
+    //   │└── 2  : minimum width of 2 characters
+    //   └─── 0  : pad with leading zeros, not spaces
     const FIXTURE_MAC: [u8; 6] = [0xa0, 0xb7, 0x65, 0x3f, 0x1c, 0x22];
 
     #[test]
@@ -86,5 +113,58 @@ mod tests {
             reading_topic(&id, "moisture-01"),
             "fak/v1/devices/a0b7653f1c22/readings/moisture-01"
         );
+    }
+
+    #[test]
+    fn command_topic_layout() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(
+            command_topic(&id, "ping"),
+            "fak/v1/devices/a0b7653f1c22/commands/ping"
+        );
+    }
+
+    #[test]
+    fn command_name_round_trip() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &command_topic(&id, "ping")), Some("ping"));
+    }
+
+    #[test]
+    fn command_name_of_another_device_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        let other = DeviceId::from_mac([0, 0, 0, 0, 0, 1]);
+        assert_eq!(command_name(&id, &command_topic(&other, "ping")), None);
+    }
+
+    #[test]
+    fn command_name_of_a_readings_topic_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &reading_topic(&id, "moisture-01")), None);
+    }
+
+    #[test]
+    fn valid_command_names() {
+        assert!(is_command_name("ping"));
+        assert!(is_command_name("relay-on"));
+    }
+
+    #[test]
+    fn invalid_command_names() {
+        for name in ["", "led/on", "a+b", "#"] {
+            assert!(!is_command_name(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn command_name_empty_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &command_topic(&id, "")), None);
+    }
+
+    #[test]
+    fn command_name_with_extra_segment_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &command_topic(&id, "ping/extra")), None);
     }
 }

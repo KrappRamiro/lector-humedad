@@ -1,0 +1,39 @@
+[package]
+name = "fak-esp"  # imported as fak_esp
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Since ESP-IDF v6.0 the MQTT client (esp-mqtt) is no longer bundled with ESP-IDF.
+# It is a separate component in Espressif's registry, so the build has to download it.
+# Without this, esp-idf-svc has no MQTT to link against.
+# esp-idf-sys reads extra_components from the root package and from each of its direct dependencies,
+# so it lives here, in the crate that holds the MQTT code, and must not also stay in the root manifest
+# (docs/superpowers/specs/2026-12-11-fak-esp-design.md, section 5).
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/mqtt", version = "1.1.0" }
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+embassy-time.workspace = true
+# No `critical-section` or `embassy-time-driver` feature here.
+# Only a binary links, so the device picks the critical-section implementation and the embassy-time driver.
+esp-idf-svc.workspace = true
+fak-core = { path = "../fak-core" }
+log.workspace = true
+thiserror.workspace = true
+tm1637-embedded-hal = { workspace = true, optional = true }
+
+[features]
+# The TM1637 4-digit display driver, `display::tm1637`.
+tm1637 = ["dep:tm1637-embedded-hal"]
+# The capacitive soil moisture sensor, `moisture`.
+moisture = []
+# The buzzer that sounds the fault code in Morse, `buzzer`: active or passive.
+buzzer = []
+
+[lints]
+workspace = true

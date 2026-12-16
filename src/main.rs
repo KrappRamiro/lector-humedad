@@ -1,37 +1,34 @@
-mod config;
-mod display;
-mod logging;
-mod moisture_sensor;
-mod mqtt;
-mod restart;
-mod sntp;
-mod wifi;
+//! Firmware for the moisture reader: reads the sensor, shows the value on the
+//! display and publishes it over MQTT.
 
-use crate::{
-    display::{Draw, TM1637Screen},
-    moisture_sensor::{MoistureGauge, MoistureSensor},
-};
-use anyhow::Context as _;
+mod config;
+
 use embassy_futures::select::select_array;
 use embassy_time::Duration;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
-    hal::{
-        adc::oneshot::AdcDriver, gpio::PinDriver, modem::Modem, peripherals::Peripherals,
-        task::block_on,
-    },
-    sntp::EspSntp,
-    wifi::{EspWifi, WifiDeviceId},
+    hal::{peripherals::Peripherals, task::block_on},
+    nvs::EspDefaultNvsPartition,
+    wifi::EspWifi,
 };
 use fak_core::{
-    fault::Fault, gauge::Gauge, moisture::Calibration, readout::Readout, topics::DeviceId,
+    fault::{BootFault, Fault, TaskFault},
+    gauge::{Gauge, LatestGauge},
+    moisture::Calibration,
+    readout::Readout,
 };
-use std::{
-    convert::Infallible,
-    pin::Pin,
-    time::{SystemTime, UNIX_EPOCH},
+use fak_esp::{
+    adc,
+    buzzer::PassiveBuzzer,
+    display::{
+        self,
+        tm1637::{Brightness, Tm1637Screen},
+    },
+    logging,
+    moisture::MoistureSensor,
+    mqtt, network, restart, wifi,
 };
-use tm1637_embedded_hal::{Brightness, TM1637Builder};
+use std::pin::Pin;
 
 // TODO: This calibration should instead be capable of being modified on runtime via MQTT, and not a const
 const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309, 780) {
@@ -39,189 +36,197 @@ const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309,
     Err(_) => panic!("Moisture sensor 01: dry reading must be above wet reading"),
 };
 
-const TASK_NAMES: [&str; 4] = ["moisture_sensor", "display", "MQTT publish", "WiFi monitor"];
+/// Modules of this binary that print Debug-level logs.
+/// Everything else prints only warnings and errors (`CONFIG_LOG_DEFAULT_LEVEL_WARN` in
+/// `sdkconfig.defaults`), so a new module has to be added here to show its `info` and `debug` logs.
+/// ESP-IDF matches tags exactly, so `lector_humedad` does not cover submodules.
+const DEBUG_TARGETS: &[&str] = &[
+    "lector_humedad",
+    //"fak_esp::moisture",
+];
 
-/// How long boot waits for the MQTT broker to accept the connection before `run` fails.
-const MQTT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often the latest readings are published.
+const PUBLISH_INTERVAL: Duration = Duration::from_secs(60);
+// A zero interval makes the ticker fire on every poll and floods the readings queue.
+const _: () = assert!(
+    PUBLISH_INTERVAL.as_ticks() > 0,
+    "PUBLISH_INTERVAL must be above zero"
+);
 
-/// How long boot waits for the clock to sync before `run` fails and the device restarts.
-/// The clock synced in about 6 s on the bench; 30 s leaves room for a slow network.
-const SNTP_SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+/// Maximum WiFi transmit power, in units of 0.25 dBm.
+/// The driver rounds it down to a supported step: 30 falls in `[28, 33]`, which gives 28, so 7 dBm
+/// (`esp_wifi.h` in ESP-IDF v6.1).
+/// Some ESP32-C3 Super Mini boards have a bad antenna design and can't connect at full power.
+/// See <https://forum.arduino.cc/t/no-wifi-connect-with-esp32-c3-super-mini/1324046/24>
+const WIFI_MAX_TX_POWER: i8 = 30;
+// `esp_wifi_set_max_tx_power` rejects values outside 8 to 84, which would fail with E-16 on every boot.
+const _: () = assert!(
+    WIFI_MAX_TX_POWER >= 8 && WIFI_MAX_TX_POWER <= 84,
+    "WIFI_MAX_TX_POWER must be 8 to 84"
+);
 
-/// Draws `readout` outside the task array.
-/// Used for error messages on setup.
-fn show_on_display(screen: &mut TM1637Screen, readout: Readout<i16>) {
-    if let Err(e) = block_on(screen.show(readout)) {
-        log::warn!("Display write failed: {e:?}");
+/// Where the device connects: WiFi, the time server and the MQTT broker, from `cfg.toml`.
+const NETWORK: network::Config<'static> = network::Config {
+    wifi: wifi::Credentials {
+        ssid: config::WIFI_SSID,
+        password: config::WIFI_PASSWORD,
+    },
+    sntp_server: config::SNTP_SERVER,
+    broker: mqtt::Broker {
+        host: config::MQTT_HOST,
+        port: config::MQTT_PORT,
+        password: config::MQTT_PASSWORD,
+    },
+    wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
+    // lector-humedad has no commands yet.
+    commands: &[],
+};
+
+/// Why a task stopped.
+/// Tasks run forever, so ending is a fault.
+struct TaskExit {
+    fault: Fault,
+    reason: anyhow::Error,
+}
+
+/// The exit of a task that should never end.
+fn ended(fault: TaskFault) -> TaskExit {
+    TaskExit {
+        fault: Fault::Task(fault),
+        reason: anyhow::anyhow!("a task that runs forever ended"),
     }
 }
 
-/// Connects WiFi and derives the device id from the station MAC address.
-fn connect_wifi(
-    modem: Modem<'static>,
-    sysloop: EspSystemEventLoop,
-) -> anyhow::Result<(EspWifi<'static>, DeviceId)> {
-    let wifi = wifi::connect(config::WIFI_SSID, config::WIFI_PASSWORD, modem, sysloop)
-        .context("connecting to WiFi")?;
-    let mac = wifi
-        .get_mac(WifiDeviceId::Sta)
-        .context("reading the WiFi station MAC address")?;
-    let device_id = DeviceId::from_mac(mac);
-    log::info!("device id: {device_id}");
-    Ok((wifi, device_id))
-}
-
-/// Starts the MQTT client and waits for the broker to accept the connection.
-fn connect_mqtt(device_id: &DeviceId) -> anyhow::Result<mqtt::MqttHandle> {
-    let port: u16 = config::MQTT_PORT.parse().context("Parsing the MQTT port")?;
-    let mqtt = mqtt::start(device_id, config::MQTT_HOST, port, config::MQTT_PASSWORD)
-        .context("starting the MQTT client")?;
-    mqtt::wait_connected(MQTT_CONNECT_TIMEOUT).context("waiting for the MQTT broker")?;
-    Ok(mqtt)
-}
-
-/// What network setup hands over once everything is connected.
-struct Network {
-    wifi: EspWifi<'static>,
-    mqtt: mqtt::MqttHandle,
-    /// Kept so the SNTP client stays alive and keeps the clock in sync.
-    _sntp: EspSntp<'static>,
-}
-
-/// A network setup failure: the code to show, and the cause to log.
-struct SetupFailure {
-    fault: Fault,
-    source: anyhow::Error,
-}
-
-/// Connects WiFi, syncs the clock, and connects MQTT.
-/// Tags a failure with the `Fault` of the step that failed.
-fn setup_network(
-    modem: Modem<'static>,
-    sysloop: EspSystemEventLoop,
-) -> Result<Network, SetupFailure> {
-    let (wifi, device_id) = connect_wifi(modem, sysloop).map_err(|source| SetupFailure {
-        fault: Fault::Wifi,
-        source,
-    })?;
-
-    let sntp = sntp::sync(config::SNTP_SERVER, SNTP_SYNC_TIMEOUT)
-        .context("syncing time over SNTP")
-        .map_err(|source| SetupFailure {
-            fault: Fault::Sntp,
-            source,
-        })?;
-
-    let unix_time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .context("reading the system clock")
-        .map_err(|source| SetupFailure {
-            fault: Fault::Sntp,
-            source,
-        })?;
-    log::info!(
-        "clock synced over SNTP: {} s since 1970 (UTC)",
-        unix_time.as_secs()
-    );
-
-    let mqtt = connect_mqtt(&device_id).map_err(|source| SetupFailure {
-        fault: Fault::Mqtt,
-        source,
-    })?;
-
-    Ok(Network {
-        wifi,
-        mqtt,
-        _sntp: sntp,
-    })
-}
-
-fn run() -> anyhow::Result<Infallible> {
-    logging::init().context("initializing logging")?;
-
-    log::info!("Welcome to lector humedad!");
-    log::info!("MQTT host: {}", config::MQTT_HOST);
-    log::info!("WiFi SSID: {}", config::WIFI_SSID);
-
-    // Peripherals::take() , using a singleton, makes sure you dont try to interact with a pin in two different pieces of code
-    let peripherals = Peripherals::take().context("taking hold of peripherals")?;
-
-    let tm1637_clk = PinDriver::output(peripherals.pins.gpio5)
-        .context("setting GPIO5 as output for TM1637 CLK")?;
-    let tm1637_dio = PinDriver::output(peripherals.pins.gpio6)
-        .context("setting GPIO6 as output for TM1637 DIO")?;
-    // ::<4> is for 4-digit displays
-    let tm1637 = TM1637Builder::new(tm1637_clk, tm1637_dio, embassy_time::Delay)
-        .brightness(Brightness::L5)
-        .build_async::<4>();
-
-    // show _something_ on the screen.
-    let mut screen = block_on(TM1637Screen::init(tm1637))
-        .map_err(|e| anyhow::anyhow!("{e:?}"))
-        .context("creating the TM1637 screen")?;
-
-    show_on_display(&mut screen, Readout::NoReading);
-
-    let sysloop = EspSystemEventLoop::take().context("taking the system event loop")?;
-
-    // NEVER DROP `network` !!!
-    // It holds the WiFi driver, the SNTP client and the MQTT handle
-    let mut network = match setup_network(peripherals.modem, sysloop) {
-        Ok(network) => network,
-        Err(SetupFailure { fault, source }) => {
-            show_on_display(&mut screen, Readout::Fault(fault));
-            restart::fail_and_restart(&source.context(format!("setup failed with code {fault}")));
-        }
-    };
-
-    // AdcDriver owns the ADC.
-    // there's just one usable unit on the ESP32 C3: adc1. It is used regardless of which GPIO between 0 and 4 is used
-    // adc2 does exist, but its usage its not recommended,
-    // see https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32c3/03-errata-description/index.html
-    let adc1 = AdcDriver::new(peripherals.adc1).context("creating the ADC1 driver")?;
-
-    // When choosing pins, remember:
-    // - GPIO 0-4   --> ADC pins
-    // - GPIO 9     --> Strapping pin (BOOT) (TRY TO AVOID, see links)
-    // - GPIO 2,8   --> Strapping pin (BOOT) (TRY TO AVOID, see links)
-    // - GPIO 20/21 --> UART RX/TX pins
-    // See https://www.espboards.dev/blog/esp32-strapping-pins/
-    // See https://esp32.com/viewtopic.php?p=83835
-
-    let moisture_gauge = MoistureGauge::new("moisture-01");
-    let mut moisture_sensor = MoistureSensor::new(
-        MOISTURE_SENSOR_01_CALIBRATION,
-        peripherals.pins.gpio0,
-        &adc1,
-        Duration::from_millis(100),
-    )
-    .context("creating the moisture sensor")?;
-    let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
-
-    // The tasks never end. If one does, it's a bug.
-    // If you add more tasks, please modify TASK_NAMES too
-    let tasks: [Pin<Box<dyn Future<Output = ()> + '_>>; 4] = [
-        Box::pin(moisture_sensor.run(&moisture_gauge)),
-        Box::pin(display::display_loop(&moisture_gauge, &mut screen)),
-        Box::pin(mqtt::publish_loop(&gauges, &network.mqtt)),
-        Box::pin(wifi::monitor(&mut network.wifi)),
-    ];
-    let ((), index) = block_on(select_array(tasks));
-
-    // Normally, the code just loops, and nothing reaches beyond here.
-    // --- //
-    Err(anyhow::anyhow!(
-        "the {} task ended, but tasks run forever",
-        TASK_NAMES[index]
-    ))
+/// Runs the WiFi monitor.
+/// It ends only when the link stays down too long, and `main` then restarts the device.
+async fn wifi_task(wifi: &mut EspWifi<'static>) -> TaskExit {
+    let Err(e) = wifi::monitor(wifi).await;
+    TaskExit {
+        fault: e.fault(),
+        reason: e.into(),
+    }
 }
 
 fn main() {
     // It is necessary to call this function once. Otherwise, some patches to the runtime
     // implemented by esp-idf-sys might not link properly. See https://github.com/esp-rs/esp-idf-template/issues/71
     esp_idf_svc::sys::link_patches();
-    match run() {
-        Err(e) => restart::fail_and_restart(&e),
-        // Because run() its Infallible, match does not ask for Ok(). Pretty neat huh
+    // It can't fail, so it goes first and every later failure is logged.
+    logging::install();
+
+    // Peripherals::take() , using a singleton, makes sure you dont try to interact with a pin in two different pieces of code
+    // The display needs its pins from here, so this failure can only be logged.
+    let peripherals = Peripherals::take().unwrap_or_else(|e| {
+        restart::fail_early(
+            Fault::Boot(BootFault::Peripherals),
+            &anyhow::Error::new(e).context("taking the peripherals"),
+        )
+    });
+
+    // The buzzer goes first, so a display failure, which can't show its code, still sounds it.
+    // A buzzer failure can only be logged.
+    // This board has a passive buzzer on GPIO10.
+    // For an active buzzer, comment out the `PassiveBuzzer` line and uncomment the `ActiveBuzzer` one.
+    let buzzer = PassiveBuzzer::new(
+        peripherals.ledc.timer0,
+        peripherals.ledc.channel0,
+        peripherals.pins.gpio10,
+    );
+    // let buzzer = fak_esp::buzzer::ActiveBuzzer::new(peripherals.pins.gpio10);
+    let mut buzzer =
+        buzzer.unwrap_or_else(|e| restart::fail_early(e.fault(), &anyhow::Error::from(e)));
+
+    // Set up the display as early as possible, so later failures can show their code.
+    let mut screen = block_on(Tm1637Screen::new(
+        peripherals.pins.gpio5,
+        peripherals.pins.gpio6,
+        Brightness::L5,
+    ))
+    .unwrap_or_else(|e| restart::fail_sounding(&mut buzzer, e.fault(), &anyhow::Error::from(e)));
+    display::show_blocking(&mut screen, Readout::NoReading);
+
+    // From here on, every failure shows its code and sounds it.
+    if let Err(e) =
+        logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied())
+    {
+        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e));
     }
+
+    log::info!("Welcome to lector humedad!");
+    log::info!("MQTT host: {}", config::MQTT_HOST);
+    log::info!("WiFi SSID: {}", config::WIFI_SSID);
+
+    let sysloop = EspSystemEventLoop::take().unwrap_or_else(|e| {
+        restart::fail(
+            &mut screen,
+            &mut buzzer,
+            Fault::Boot(BootFault::EventLoop),
+            &anyhow::Error::new(e).context("taking the system event loop"),
+        )
+    });
+    // NVS holds the RF calibration data that the WiFi driver reads.
+    let nvs = EspDefaultNvsPartition::take().unwrap_or_else(|e| {
+        restart::fail(
+            &mut screen,
+            &mut buzzer,
+            Fault::Boot(BootFault::Nvs),
+            &anyhow::Error::new(e).context("taking the default NVS partition"),
+        )
+    });
+    let network =
+        network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs)).unwrap_or_else(|e| {
+            restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
+        });
+
+    let adc1 = adc::adc1(peripherals.adc1).unwrap_or_else(|e| {
+        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
+    });
+
+    // When choosing pins, remember:
+    // - GPIO 0-4   --> ADC pins
+    // - GPIO 9     --> Strapping pin (BOOT) (TRY TO AVOID, see links)
+    // - GPIO 2,8   --> Strapping pin (BOOT) (TRY TO AVOID, see links)
+    // - GPIO 20/21 --> UART RX/TX pins
+    // - GPIO 5,6   --> TM1637 display CLK/DIO
+    // - GPIO 10    --> Buzzer
+    // See https://www.espboards.dev/blog/esp32-strapping-pins/
+    // See https://esp32.com/viewtopic.php?p=83835
+
+    let moisture_gauge = LatestGauge::new("moisture-01");
+    let mut moisture_sensor = MoistureSensor::new(
+        MOISTURE_SENSOR_01_CALIBRATION,
+        peripherals.pins.gpio0,
+        &adc1,
+        Duration::from_millis(100),
+    )
+    .unwrap_or_else(|e| {
+        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
+    });
+    let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
+
+    // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
+    // Each task's exit carries its own code.
+    let exit = {
+        let tasks: [Pin<Box<dyn Future<Output = TaskExit> + '_>>; 4] = [
+            Box::pin(async {
+                moisture_sensor.run(&moisture_gauge).await;
+                ended(TaskFault::Sensor)
+            }),
+            Box::pin(async {
+                display::display_loop(&moisture_gauge, &mut screen).await;
+                ended(TaskFault::Display)
+            }),
+            Box::pin(async {
+                mqtt::publish_loop(&gauges, &network.mqtt, PUBLISH_INTERVAL).await;
+                ended(TaskFault::Publish)
+            }),
+            Box::pin(wifi_task(&mut network.wifi)),
+        ];
+        block_on(select_array(tasks)).0
+    };
+
+    // Normally, the code just loops, and nothing reaches beyond here.
+    // --- //
+    // The tasks were dropped at the end of the block above, so `screen` is free again.
+    restart::fail(&mut screen, &mut buzzer, exit.fault, &exit.reason);
 }
