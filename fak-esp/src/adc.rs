@@ -10,6 +10,7 @@ use fak_core::fault::{Fault, HardwareFault};
 #[derive(Debug, thiserror::Error)]
 pub enum AdcError {
     /// The oneshot driver of ADC1 couldn't be created.
+    /// `adc_oneshot_new_unit` failed, for example because the unit is already in use.
     #[error("creating the ADC1 driver")]
     Driver(#[source] EspError),
 }

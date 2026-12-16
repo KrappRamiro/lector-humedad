@@ -24,6 +24,8 @@ use fak_core::{
 #[derive(Debug, thiserror::Error)]
 pub enum MoistureError {
     /// The ADC channel of the sensor pin couldn't be configured.
+    /// `AdcChannelDriver::new` failed while resetting the pin, creating the calibration converter,
+    /// or configuring the attenuation and width of the channel.
     #[error("setting up the moisture sensor's ADC channel")]
     Channel(#[source] EspError),
 }

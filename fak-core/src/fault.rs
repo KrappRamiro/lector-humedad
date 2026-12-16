@@ -229,8 +229,11 @@ pub enum HardwareFault {
     /// The TM1637 init, `E-42`.
     DisplayInit,
     /// Creating the ADC1 driver, `E-48`.
+    /// ESP-IDF couldn't create the ADC1 oneshot unit (`adc_oneshot_new_unit`), for example because the unit is already in use.
     Adc1,
-    /// The moisture sensor ADC channel, `E-49`.
+    /// Setting up the moisture sensor ADC channel, `E-49`.
+    /// Resetting the pin, creating the calibration converter, or configuring the channel's attenuation and width failed.
+    /// The pin and the attenuation are fixed in the code, so this is a code or configuration bug.
     MoistureChannel,
     /// Setting up the active buzzer pin, `E-50`.
     BuzzerPin,
