@@ -42,8 +42,12 @@ pub struct Config<'a> {
 
 /// What [`setup`] hands over once everything is connected.
 ///
-/// Never drop it: it holds the WiFi driver, the SNTP client and the MQTT handle.
+/// It holds the WiFi driver, the SNTP client and the MQTT handle.
+/// [`setup`] leaks it, so it can't be dropped and they stay up.
 pub struct Network {
+    /// The device ID, derived from the WiFi station MAC address.
+    /// Every MQTT topic of the device contains it.
+    pub device_id: DeviceId,
     /// The WiFi driver, for [`wifi::monitor`].
     pub wifi: EspWifi<'static>,
     /// The MQTT client handle, for publishing.
@@ -86,6 +90,9 @@ impl SetupError {
 ///
 /// `nvs` goes to [`wifi::connect`], which explains what it stores.
 ///
+/// Call it once per boot.
+/// The [`Network`] is leaked to get a `&'static mut`: it can't be dropped, so WiFi, SNTP and MQTT stay up for as long as the device runs.
+///
 /// # Errors
 ///
 /// Returns the [`SetupError`] variant of the step that failed.
@@ -94,7 +101,7 @@ pub fn setup(
     modem: Modem<'static>,
     sysloop: EspSystemEventLoop,
     nvs: Option<EspDefaultNvsPartition>,
-) -> Result<Network, SetupError> {
+) -> Result<&'static mut Network, SetupError> {
     let wifi = wifi::connect(config.wifi, modem, sysloop, nvs).map_err(SetupError::Wifi)?;
     let mac = wifi.get_mac(WifiDeviceId::Sta).map_err(SetupError::Mac)?;
     let device_id = DeviceId::from_mac(mac);
@@ -106,9 +113,11 @@ pub fn setup(
     mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
         .map_err(SetupError::Mqtt)?;
 
-    Ok(Network {
+    // Leaked on purpose: dropping it would stop WiFi, SNTP and MQTT.
+    Ok(Box::leak(Box::new(Network {
+        device_id,
         wifi,
         mqtt,
         _sntp: sntp,
-    })
+    })))
 }

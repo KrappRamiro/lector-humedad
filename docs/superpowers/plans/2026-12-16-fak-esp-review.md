@@ -57,9 +57,9 @@ A temperature or any other quantity is a new `Value` variant, not a new gauge ty
 
 ### Task B2: `Network` exposes the device ID and lives forever
 
-- [ ] `network::Network` gets `pub device_id: DeviceId` (doc: derived from the station MAC, used in every topic).
-- [ ] `network::setup` returns `Result<&'static mut Network, SetupError>`, leaking the value with `Box::leak` like `mqtt::start` does (`mqtt.rs:202`). Doc: call once per boot; the value can't be dropped, so WiFi, SNTP and MQTT stay up.
-- [ ] `src/main.rs`: drop the "NEVER DROP `network`" comment; `let network = network::setup(...)`. Remove "Never drop it" from the `Network` doc.
+- [x] `network::Network` gets `pub device_id: DeviceId` (doc: derived from the station MAC, used in every topic).
+- [x] `network::setup` returns `Result<&'static mut Network, SetupError>`, leaking the value with `Box::leak` like `mqtt::start` does (`mqtt.rs:202`). Doc: call once per boot; the value can't be dropped, so WiFi, SNTP and MQTT stay up.
+- [x] `src/main.rs`: drop the "NEVER DROP `network`" comment; `let network = network::setup(...)`. Remove "Never drop it" from the `Network` doc.
 
 ### Task B3: failure helpers in fak-esp
 

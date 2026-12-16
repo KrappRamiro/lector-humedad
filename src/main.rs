@@ -144,9 +144,7 @@ fn main() {
             anyhow::Error::new(e).context("taking the default NVS partition"),
         )
     });
-    // NEVER DROP `network` !!!
-    // It holds the WiFi driver, the SNTP client and the MQTT handle
-    let mut network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
+    let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
         .unwrap_or_else(|e| fail(&mut screen, e.fault(), e.into()));
 
     // AdcDriver owns the ADC.
