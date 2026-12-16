@@ -14,6 +14,9 @@
 //! | `E-80` to `E-FF` | [`DeviceFault`], defined by each device |
 //!
 //! `E-00` is reserved for a future error, and no variant uses it.
+//!
+//! `docs/error-codes.md` explains each code: what it means, when it happens, and what to check.
+//! A test fails if a code has no row there.
 
 use std::fmt;
 
@@ -495,6 +498,37 @@ mod tests {
         assert_eq!(Fault::Wifi(WifiFault::LinkLost).to_string(), "E-1B");
         assert_eq!(Fault::Device(DeviceFault::new(0xAB)?).to_string(), "E-AB");
         Ok(())
+    }
+
+    #[test]
+    fn error_code_doc_has_one_row_per_code() {
+        let doc = include_str!("../../docs/error-codes.md");
+        let rows: Vec<&str> = doc
+            .lines()
+            .filter(|line| line.starts_with("| `E-"))
+            .collect();
+        let codes: Vec<u8> = BootFault::ALL
+            .map(BootFault::code)
+            .into_iter()
+            .chain(WifiFault::ALL.map(WifiFault::code))
+            .chain(SntpFault::ALL.map(SntpFault::code))
+            .chain(MqttFault::ALL.map(MqttFault::code))
+            .chain(HardwareFault::ALL.map(HardwareFault::code))
+            .chain(TaskFault::ALL.map(TaskFault::code))
+            .collect();
+        for code in &codes {
+            let row = format!("| `E-{code:02X}` |");
+            let count = rows.iter().filter(|r| r.starts_with(&row)).count();
+            assert_eq!(
+                count, 1,
+                "docs/error-codes.md needs one row for E-{code:02X}"
+            );
+        }
+        assert_eq!(
+            rows.len(),
+            codes.len(),
+            "docs/error-codes.md has a row for an unknown code"
+        );
     }
 
     #[test]

@@ -19,6 +19,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   `lector-humedad` stays the root package for now.
 - Error codes: the table lives only in `fak-core/src/fault.rs`.
   A new failure that stops the device gets its own code in its area's free range.
+  Each code also has a row in `docs/error-codes.md` (meaning, when, what to check); a host test fails if one is missing.
   Codes are two hex digits (`E-1B`), and each area takes whole blocks of 16.
   A device's own failures use `DeviceFault`, `E-80` to `E-FF`.
   `E-00` is reserved for a future error.
