@@ -10,8 +10,8 @@ pub const OFFLINE: &str = r#"{ "state": "offline" }"#;
 /// `ts` is a timestamp in Unix seconds
 #[must_use]
 pub fn online(ts: u64) -> String {
-    // donde {var} se usaria para mostrar el valor de la variable,
-    // usar `{{  }}` se usa para escapar los {}, escribiendo literalmente `{ }`
+    // Here `{ts}` is replaced by the value of the variable `ts`.
+    // Writing `{{  }}` escapes the braces, so the output has a literal `{ }`.
     format!(r#"{{ "state": "online", "ts": {ts} }}"#)
 }
 
@@ -21,9 +21,9 @@ pub fn reading(reading: &Reading) -> String {
     let value = match reading.value {
         Value::Integer(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
-        // ni se te ocurra poner _ =>
-        // si haces esa huevada, el dia que agregues otro tipo de dato para Value::
-        // te lo vas a estar morfando como un campeon.
+        // Do not add a `_ =>` arm.
+        // If you add one, the day you add another data type to `Value` the compiler will not warn you.
+        // You will pay for it then.
     };
     format!(r#"{{ "value": {value}, "ts": {} }}"#, reading.ts)
 }

@@ -4,8 +4,8 @@ use core::fmt::Display;
 use core::fmt::Write;
 
 /// Identifies one device via its WiFi MAC as lowercase hex, without any separators at all.
-/// La especificación de MQTT 3.1.1 (sección 3.1.3.1) obliga al broker a aceptar client IDs de 1 a 23 bytes con solo 0-9a-zA-Z.
-/// Cualquier otro carácter, incluido -, el broker puede aceptarlo pero no está obligado.
+/// The MQTT 3.1.1 specification (section 3.1.3.1) requires the broker to accept client IDs of 1 to 23 bytes with only 0-9a-zA-Z.
+/// Any other character, including -, may be accepted by the broker, but it is not required to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceId(String);
 
@@ -50,9 +50,9 @@ mod tests {
     use super::*;
     // {:02x}
     //   │││
-    //   ││└─ x  : hexadecimal en minúscula (X sería mayúscula)
-    //   │└── 2  : ancho mínimo 2 caracteres
-    //   └─── 0  : rellenar con ceros a la izquierda, no con espacios
+    //   ││└─ x  : lowercase hexadecimal (X would be uppercase)
+    //   │└── 2  : minimum width of 2 characters
+    //   └─── 0  : pad with leading zeros, not spaces
     const FIXTURE_MAC: [u8; 6] = [0xa0, 0xb7, 0x65, 0x3f, 0x1c, 0x22];
 
     #[test]

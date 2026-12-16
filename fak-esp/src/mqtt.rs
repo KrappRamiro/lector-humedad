@@ -206,7 +206,7 @@ pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, Mqt
     let thread_device_id = device_id.clone();
     // TODO: supervise this thread. It drops the JoinHandle, so if the thread panics the client
     // dies with it, and the device keeps running with no MQTT and no failure on the display.
-    // Runtime faults are parked for now (see the plan's open items).
+    // Runtime faults are parked for now (see section 11 of `docs/superpowers/specs/2026-12-11-fak-esp-design.md`).
     std::thread::Builder::new()
         .stack_size(6144)
         .spawn(move || mqtt_thread(client, &thread_device_id, shared))

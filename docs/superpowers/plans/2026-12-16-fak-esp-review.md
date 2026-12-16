@@ -9,13 +9,13 @@ Never run plain `cargo test` at the workspace root: it builds for the ESP target
 
 ### Task A1: comments and manifests in English
 
-- [ ] Translate every Spanish comment and doc line in `fak-core/`, `fak-esp/` and the three `Cargo.toml` files to English.
+- [x] Translate every Spanish comment and doc line in `fak-core/`, `fak-esp/` and the three `Cargo.toml` files to English.
   Known places: `fak-esp/src/wifi.rs` (around lines 130, 135, 140, 153, 160, 210), `fak-core/src/topics.rs:7-8,53-54`, `fak-core/src/payload.rs:25`, `Cargo.toml:54,60,113`, `fak-esp/Cargo.toml:2`, `fak-core/Cargo.toml:2`.
   Find the rest with `grep -rnP '[áéíóúñ¿¡]|\b(que|el|la|los|es|hay|para)\b' fak-core fak-esp Cargo.toml`.
   Keep the meaning, drop profanity ("una verga", "huevada").
-- [ ] `fak-esp/Cargo.toml:13`: drop "from Task 8 of the fak-esp plan on"; the sentence must stand without the plan.
-- [ ] `fak-esp/src/mqtt.rs:209`: "see the plan's open items" becomes "see section 11 of `docs/superpowers/specs/2026-12-11-fak-esp-design.md`".
-- [ ] `fak-core/Cargo.toml`: add `repository.workspace = true` and `publish.workspace = true`, as in `fak-esp/Cargo.toml:6-7`.
+- [x] `fak-esp/Cargo.toml:13`: drop "from Task 8 of the fak-esp plan on"; the sentence must stand without the plan.
+- [x] `fak-esp/src/mqtt.rs:209`: "see the plan's open items" becomes "see section 11 of `docs/superpowers/specs/2026-12-11-fak-esp-design.md`".
+- [x] `fak-core/Cargo.toml`: add `repository.workspace = true` and `publish.workspace = true`, as in `fak-esp/Cargo.toml:6-7`.
 
 ### Task A2: error messages and docs consistency
 

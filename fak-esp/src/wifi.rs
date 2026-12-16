@@ -127,17 +127,17 @@ impl WifiError {
 /// Returns the [`WifiError`] variant of the step that failed.
 pub fn connect(
     credentials: Credentials<'_>,
-    modem: Modem<'static>, // singleton del periférico de radio (WiFi + Bluetooth). Lo consume EspWifi
-    sysloop: EspSystemEventLoop, // es un handle al event loop de ESP IDF. A diferencia de Modem, se puede clonar para obtener otro handle
+    modem: Modem<'static>, // singleton of the radio peripheral (WiFi + Bluetooth). EspWifi consumes it
+    sysloop: EspSystemEventLoop, // a handle to the ESP-IDF event loop. Unlike Modem, it can be cloned to get another handle
     nvs: Option<EspDefaultNvsPartition>,
 ) -> Result<EspWifi<'static>, WifiError> {
     // driver wifi
-    // EspWifi es una capa de Rust que se encarga de llamar a las funciones de C que interactuan con el hardware de Wifi.
-    // Estas funciones de C publican sus eventos en el event loop (EspSystemEventLoop).
+    // EspWifi is a Rust layer that calls the C functions that talk to the WiFi hardware.
+    // Those C functions publish their events to the event loop (EspSystemEventLoop).
     let mut esp_wifi =
         EspWifi::new(modem, sysloop.clone(), nvs).map_err(WifiError::CreateDriver)?;
     // wrapper wifi
-    // BlockingWifi lo que hace es leer el event loop (EspSystemEventLoop) y bloquear en cada operación (start, connect, disconnect)
+    // BlockingWifi reads the event loop (EspSystemEventLoop) and blocks on each operation (start, connect, disconnect)
     let mut wifi = BlockingWifi::wrap(&mut esp_wifi, sysloop).map_err(WifiError::WrapDriver)?;
 
     // Config for wifi in STA mode (client mode)
@@ -150,14 +150,14 @@ pub fn connect(
             .password
             .try_into()
             .map_err(|_| WifiError::PasswordTooLong)?,
-        auth_method: AuthMethod::WPA2Personal, // el modo de auth mas debil aceptado.
+        auth_method: AuthMethod::WPA2Personal, // the weakest auth mode accepted.
         ..Default::default()
     });
     wifi.set_configuration(&config)
         .map_err(WifiError::SetConfiguration)?;
     wifi.start().map_err(WifiError::StartDriver)?;
 
-    // al ESP32 C3 hay que bajarle la potencia, la antena que tiene por default es una verga
+    // The ESP32-C3 needs its transmit power lowered, because the antenna it has by default is poor
     // SAFETY: This is safe, because in the previous lines, the driver was initialized (EspWifi::new) and started (wifi.start), which the function requires.
     esp!(unsafe { esp_wifi_set_max_tx_power(MAX_TX_POWER) }).map_err(WifiError::TxPower)?;
 
@@ -207,7 +207,8 @@ pub fn connect(
         .map_err(WifiError::IpInfo)?;
     log::info!("WiFi up, IP {}", ip_info.ip);
 
-    // Al final del día, es EspWifi el dueño de la conexión. Mientras este valor viva (y no sea droppeado), la conexión va a seguir viva.
+    // In the end, EspWifi owns the connection.
+    // As long as this value lives (and is not dropped), the connection stays alive.
     Ok(esp_wifi)
 }
 

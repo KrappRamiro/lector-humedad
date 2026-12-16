@@ -14,13 +14,13 @@ resolver = "2"
 members = [
   "fak-core",
   "fak-esp",
-]  # Lista de crates que son miembros de este proyecto. La ruta tiene que ser relativa a la raiz.
+]  # The crates that are members of this project. Paths must be relative to the root.
 
 [workspace.package]
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/KrappRamiro/lector-humedad"
-publish = false  # firmware del dispositivo, no se publica en crates.io
+publish = false  # device firmware, not published to crates.io
 
 [workspace.dependencies]
 embassy-futures = "0.1.2"
@@ -73,7 +73,7 @@ fak-esp = {
 
 [build-dependencies]
 embuild = "0.33"
-# fak-core tiene la funcion de fak_core::host::is_bare_host , que la usamos en build.rs, por eso lo importo.
+# fak-core provides fak_core::host::is_bare_host, which build.rs uses, so it is imported here.
 fak-core = {
   path = "fak-core",
 }
