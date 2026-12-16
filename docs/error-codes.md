@@ -66,8 +66,8 @@ A host test checks that this file has one row for every code there.
 | Code | What it means | When it happens | What to check |
 |---|---|---|---|
 | `E-40` | The TM1637 CLK pin couldn't be set as an output. Sounds, doesn't show. | At boot, setting up the display. | The CLK pin in `src/main.rs` (GPIO5): a bug if another part uses it. |
-| `E-41` | The TM1637 DIO pin couldn't be set as an output. Sounds, doesn't show. | At boot, setting up the display. | The DIO pin in `src/main.rs` (GPIO6): a bug if another part uses it. |
-| `E-42` | The TM1637 driver's `init` failed writing to a pin. Sounds, doesn't show. | At boot, setting up the display. | The serial log. A disconnected display does not cause this: it gives no error and stays dark (see `CLAUDE.md`). |
+| `E-41` | The TM1637 DIO pin couldn't be set as an open-drain input-output with a pull-up. Sounds, doesn't show. | At boot, setting up the display. | The DIO pin in `src/main.rs` (GPIO6): a bug if another part uses it. |
+| `E-42` | The TM1637 driver's `init` failed. Sounds, doesn't show. | At boot, setting up the display. The serial log says `Ack` when no display answered on DIO. | With `Ack`: the display's wiring (CLK to GPIO5, DIO to GPIO6), its power and GND. Otherwise the pin error in the serial log. |
 | `E-48` | Creating the ADC1 driver failed. | At boot, after the network. | The serial log: ESP-IDF fails when the ADC1 unit is already in use or memory runs out. |
 | `E-49` | Setting up the moisture sensor's ADC channel failed. | At boot, after `E-48`'s step. | The serial log: resetting the pin, creating the calibration converter, or configuring the channel failed. The pin (GPIO0) and the attenuation are fixed in the code, so this is a code or configuration bug. |
 | `E-50` | The active buzzer pin couldn't be set as an output, or driven low. Only logged. | At boot, setting up the buzzer, if the device uses `ActiveBuzzer`. | The buzzer pin in `src/main.rs` (GPIO10). |

@@ -184,8 +184,9 @@ asking.
   while `cat` holds the port, `espflash reset` hangs.
   Right after `espflash flash`, the first reset and `cat` can capture only the bootloader lines (about 500 bytes).
   Check the log size and run the reset and `cat` again.
-- A disconnected TM1637 gives no error: the driver's `ack` feature is off, and in 0.5.3 it reads its own low on DIO (upstream issue JadKHaddad/tm1637#33, PR #34).
-  To test a missing display without touching wires, pass a free GPIO (GPIO7) as DIO, with the `ack` fix patched in and DIO open-drain with a pull-up.
+- A disconnected TM1637 fails `init` with `Ack` (`E-42`), because the driver's `ack` feature is on and DIO is open-drain with a pull-up.
+  In 0.5.3 `ack` reads the driver's own low on DIO and never fails, so the root `Cargo.toml` patches in the fix of JadKHaddad/tm1637#34 until it is released.
+  To test a missing display without touching wires, pass a free GPIO (GPIO7) as DIO.
 - `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash
   without it.
 - MQTT `select() timeout` while the broker answers on the PC means the PC

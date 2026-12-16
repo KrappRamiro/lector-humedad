@@ -4,7 +4,7 @@
 
 use super::Draw;
 use esp_idf_svc::{
-    hal::gpio::{GpioError, Output, OutputPin, PinDriver},
+    hal::gpio::{GpioError, InputOutput, InputPin, Output, OutputPin, PinDriver, Pull},
     sys::EspError,
 };
 use fak_core::{
@@ -17,8 +17,13 @@ use tm1637_embedded_hal::{TM1637, TM1637Builder, tokens::Async};
 pub use tm1637_embedded_hal::Brightness;
 
 /// The raw driver type of a 4-digit TM1637 on two GPIO pins.
-type Tm1637Display =
-    TM1637<4, Async, PinDriver<'static, Output>, PinDriver<'static, Output>, embassy_time::Delay>;
+type Tm1637Display = TM1637<
+    4,
+    Async,
+    PinDriver<'static, Output>,
+    PinDriver<'static, InputOutput>,
+    embassy_time::Delay,
+>;
 
 /// A failure while setting up the display.
 #[derive(Debug, Error)]
@@ -26,10 +31,10 @@ pub enum DisplayError {
     /// The CLK pin couldn't be set as an output.
     #[error("setting up the TM1637 CLK pin")]
     ClkPin(#[source] EspError),
-    /// The DIO pin couldn't be set as an output.
+    /// The DIO pin couldn't be set as an open-drain input-output with a pull-up.
     #[error("setting up the TM1637 DIO pin")]
     DioPin(#[source] EspError),
-    /// The driver's `init` failed.
+    /// The driver's `init` failed: a pin write failed, or no display answered on DIO (`Ack`).
     /// The driver error implements only `Debug`, so it is printed in the message instead of being a source.
     #[error("initializing the TM1637: {0:?}")]
     Init(tm1637_embedded_hal::Error<GpioError>),
@@ -54,18 +59,20 @@ impl DisplayError {
 pub struct Tm1637Screen(Tm1637Display);
 
 impl Tm1637Screen {
-    /// Sets both pins as outputs, builds the driver, and runs its `init`.
+    /// Sets CLK as an output and DIO as open-drain, builds the driver, and runs its `init`.
+    /// `init` fails with an ACK error when no display answers on DIO.
     ///
     /// # Errors
     ///
     /// Returns the [`DisplayError`] variant of the step that failed.
     pub async fn new(
         clk: impl OutputPin + 'static,
-        dio: impl OutputPin + 'static,
+        dio: impl InputPin + OutputPin + 'static,
         brightness: Brightness,
     ) -> Result<Self, DisplayError> {
         let clk = PinDriver::output(clk).map_err(DisplayError::ClkPin)?;
-        let dio = PinDriver::output(dio).map_err(DisplayError::DioPin)?;
+        // Open-drain with a pull-up, so the display can pull DIO low to acknowledge each byte.
+        let dio = PinDriver::input_output_od(dio, Pull::Up).map_err(DisplayError::DioPin)?;
         // `4` is the digit count of the module.
         let mut display = TM1637Builder::new(clk, dio, embassy_time::Delay)
             .brightness(brightness)

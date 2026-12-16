@@ -29,7 +29,9 @@ embassy-time = "0.5"
 esp-idf-svc = "0.54"
 log = "0.4"
 thiserror = "2.0.21"
-tm1637-embedded-hal = "0.5.3"
+# `ack` makes `init` fail when the display doesn't answer, so a missing display gives E-42 instead of a dark screen.
+# It needs DIO as an open-drain pin with a pull-up (`fak-esp/src/display/tm1637.rs`).
+tm1637-embedded-hal = { version = "0.5.3", features = ["ack"] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
@@ -92,3 +94,9 @@ debug = true  # Symbols are nice, and they don't increase the size on Flash
 
 [profile.release]
 opt-level = "s"
+
+# Until JadKHaddad/tm1637#34 is merged and released, `ack` reads the driver's own low level on DIO and never fails.
+# This takes the fix from the PR branch, pinned to a commit.
+# When a release includes it, remove this section and raise the version above.
+[patch.crates-io]
+tm1637-embedded-hal = { git = "https://github.com/KrappRamiro/tm1637", rev = "b67188f87334e6fe7643727d0447d60483baaf48" }
