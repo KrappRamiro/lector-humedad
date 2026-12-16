@@ -516,6 +516,7 @@ pub struct MqttHandle { shared: &'static Shared }
 impl MqttHandle {
     pub fn wait_connected(&self, timeout: Duration) -> Result<(), MqttError>;
     pub fn send_reading(&self, name: &'static str, payload: String);
+    pub fn receive_command(&self) -> impl Future<Output = Command>;
 }
 
 impl MqttError {
@@ -524,7 +525,7 @@ impl MqttError {
     pub fn fault(&self) -> Fault;
 }
 
-pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, MqttError>;
+pub fn start(device_id: &DeviceId, broker: Broker<'_>, commands: &'static [&'static str]) -> Result<MqttHandle, MqttError>;
 pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle, interval: embassy_time::Duration);
 ```
 
@@ -586,6 +587,26 @@ The 60 s publish interval and the 180 s message expiry stay constants of
 the module: the expiry is three intervals, and making one configurable
 without the other would break that link.
 
+### Commands
+
+A device receives commands on `fak/v1/devices/{device_id}/commands/{name}`.
+`fak_core::topics` builds the topic (`command_topic`) and reads the name back (`command_name`, `None` for another device, another topic, an empty name or an extra segment).
+
+```rust
+pub struct Command { pub name: &'static str, pub payload: Vec<u8> }
+```
+
+- The device lists the names it accepts in `network::Config::commands`, a `&'static [&'static str]` that goes to `mqtt::start`.
+  `Command::name` is the matching entry of that list, so no `String` is allocated.
+- On every Connected, the MQTT thread subscribes to each command topic with QoS 1, then publishes `online`.
+  The session is persistent, but a broker restarted without persistence forgets the subscriptions.
+- Each subscribe sets the MQTT 5 option "retain handling 2" (`retain_handle = 2` in `esp_mqtt5_subscribe_property_config_t`), so the broker sends no retained message at subscribe time and a retained command never runs again on reconnect.
+- A failed subscribe logs a warning and signals the thread again after 1 s, like a failed `online` publish. It gets no fault code: it never stops the device.
+- The event callback queues each command (4 at most; when full it drops the new one with a warning). Chunked messages are dropped: commands are small.
+  A task reads them with `MqttHandle::receive_command().await`.
+- Publishers send commands without retain and with a message expiry.
+  The persistent session (`session_expiry_interval` of 300 s) keeps QoS 1 commands sent while the device was offline and delivers them up to 5 minutes late.
+
 ### `fak_esp::network`
 
 ```rust
@@ -596,6 +617,8 @@ pub struct Config<'a> {
     pub broker: mqtt::Broker<'a>,
     /// In units of 0.25 dBm. `None` leaves the driver default.
     pub wifi_max_tx_power: Option<i8>,
+    /// The command names the device accepts (section "Commands").
+    pub commands: &'static [&'static str],
 }
 
 /// What setup hands over: the WiFi driver, the SNTP client, and the MQTT handle.
@@ -759,6 +782,7 @@ const NETWORK: network::Config<'static> = network::Config {
     broker: mqtt::Broker { host: config::MQTT_HOST, port: config::MQTT_PORT, password: config::MQTT_PASSWORD },
     // The Super Mini antenna workaround: 30, so 7 dBm after the driver rounds it.
     wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
+    commands: &[],
 };
 
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(60);

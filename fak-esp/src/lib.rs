@@ -6,7 +6,7 @@
 //! - [`logging`]: installs the logger and sets the level of each module.
 //! - [`wifi`]: joins a WiFi network and watches the link.
 //! - [`sntp`]: syncs the clock with a time server.
-//! - [`mqtt`]: connects to a broker and publishes readings.
+//! - [`mqtt`]: connects to a broker, publishes readings and receives commands.
 //! - [`network`]: brings up WiFi, SNTP and MQTT in order.
 //! - [`display`]: the [`Draw`](display::Draw) trait and the display loop.
 //! - `display::tm1637` and `moisture`: the two feature-gated modules, see below.

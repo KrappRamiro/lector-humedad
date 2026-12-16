@@ -41,6 +41,9 @@ pub struct Config<'a> {
     /// The cap on the WiFi transmit power, in units of 0.25 dBm (valid range 8 to 84).
     /// `None` leaves the driver default. See [`wifi::connect`].
     pub wifi_max_tx_power: Option<i8>,
+    /// The command names the device accepts, for [`mqtt::start`].
+    /// Each one is received on `fak/v1/devices/{device_id}/commands/{name}`.
+    pub commands: &'static [&'static str],
 }
 
 /// What [`setup`] hands over once everything is connected.
@@ -113,7 +116,7 @@ pub fn setup(
 
     let sntp = sntp::sync(config.sntp_server, SNTP_SYNC_TIMEOUT).map_err(SetupError::Sntp)?;
 
-    let mqtt = mqtt::start(&device_id, config.broker).map_err(SetupError::Mqtt)?;
+    let mqtt = mqtt::start(&device_id, config.broker, config.commands).map_err(SetupError::Mqtt)?;
     mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
         .map_err(SetupError::Mqtt)?;
 

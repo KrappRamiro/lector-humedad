@@ -1,4 +1,4 @@
-//! MQTT 5 client that publishes the device's availability and its readings.
+//! MQTT 5 client that publishes the device's availability and its readings, and receives its commands.
 use embassy_futures::select::{Either, select};
 use embassy_sync::channel::Channel;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -7,17 +7,18 @@ use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::task::block_on;
 use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::mqtt::client::EspMqttClient;
-use esp_idf_svc::mqtt::client::{EspMqttEvent, EventPayload};
+use esp_idf_svc::mqtt::client::{Details, EspMqttEvent, EventPayload};
 use esp_idf_svc::mqtt::client::{
     LwtConfiguration, Mqtt5ConnectionPropertyConfig, MqttClientConfiguration, MqttProtocolVersion,
     QoS,
 };
 use esp_idf_svc::sys::{
-    EspError, esp, esp_mqtt5_client_set_publish_property, esp_mqtt5_publish_property_config_t,
+    EspError, esp, esp_mqtt5_client_set_publish_property, esp_mqtt5_client_set_subscribe_property,
+    esp_mqtt5_publish_property_config_t, esp_mqtt5_subscribe_property_config_t,
 };
 use fak_core::fault::{Fault, MqttFault};
 use fak_core::gauge::Gauge;
-use fak_core::topics::{availability_topic, reading_topic};
+use fak_core::topics::{availability_topic, command_name, command_topic, reading_topic};
 use fak_core::{payload, topics::DeviceId};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -69,6 +70,20 @@ struct QueuedReading {
     payload: String,
 }
 
+/// A command the broker delivered to the device, read with [`MqttHandle::receive_command`].
+///
+/// The topic is `fak/v1/devices/{device_id}/commands/{name}`.
+/// Publishers send commands without retain and with a message expiry.
+/// The session is persistent (`session_expiry_interval` of 300 s), so the broker keeps commands sent with `QoS::AtLeastOnce` while the device is offline and delivers them up to 5 minutes late.
+/// The device subscribes with "do not send retained messages", so a retained command is not sent again on reconnect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    /// The matching entry of the device's command list, so no `String` is allocated.
+    pub name: &'static str,
+    /// The message body, as the publisher sent it.
+    pub payload: Vec<u8>,
+}
+
 /// State that one client shares between its event callback, its thread, and its handle.
 /// `start` builds one per client and leaks it, so each client has its own signals and queue.
 struct Shared {
@@ -85,6 +100,9 @@ struct Shared {
     /// It holds 8 readings. When it is full, `send_reading` drops the new one.
     // TODO: dropping is temporary. Readings that cannot be sent must go to flash.
     readings: Channel<CriticalSectionRawMutex, QueuedReading, 8>,
+    /// Commands go from the event callback to `MqttHandle::receive_command` through this queue.
+    /// It holds 4 commands. When it is full, the callback drops the new one.
+    commands: Channel<CriticalSectionRawMutex, Command, 4>,
 }
 
 impl Shared {
@@ -93,21 +111,59 @@ impl Shared {
             connected: Signal::new(),
             online_requested: Signal::new(),
             readings: Channel::new(),
+            commands: Channel::new(),
         }
     }
 }
 
 // `EspMqttClient::new_cb` requires `FnMut(EspMqttEvent)`, so the event is taken by value.
 #[allow(clippy::needless_pass_by_value)]
-fn on_event(shared: &Shared, event: EspMqttEvent<'_>) {
+fn on_event(
+    shared: &Shared,
+    device_id: &DeviceId,
+    commands: &'static [&'static str],
+    event: EspMqttEvent<'_>,
+) {
     match event.payload() {
         EventPayload::Connected(_) => {
             shared.connected.signal(());
             shared.online_requested.signal(());
         }
+        EventPayload::Received {
+            topic: Some(topic),
+            data,
+            details: Details::Complete,
+            ..
+        } => on_message(shared, device_id, commands, topic, data),
+        // Chunked messages carry no topic after the first chunk.
+        // Commands are small, so a chunked message is not a command.
+        EventPayload::Received { .. } => log::warn!("dropping a chunked MQTT message"),
         EventPayload::Disconnected => log::warn!("MQTT disconnected"),
         EventPayload::Error(_) => log::error!("MQTT error! See esp-mqtt log above"),
         _ => {}
+    }
+}
+
+/// Queues `data` as a [`Command`] when `topic` is one of this device's command topics.
+fn on_message(
+    shared: &Shared,
+    device_id: &DeviceId,
+    commands: &'static [&'static str],
+    topic: &str,
+    data: &[u8],
+) {
+    let Some(name) = command_name(device_id, topic)
+        .and_then(|name| commands.iter().copied().find(|command| *command == name))
+    else {
+        log::warn!("dropping a message on {topic}: not a command of this device");
+        return;
+    };
+    let command = Command {
+        name,
+        payload: data.to_vec(),
+    };
+    if shared.commands.try_send(command).is_err() {
+        log::warn!("commands queue full, dropping the command {name}");
     }
 }
 
@@ -181,9 +237,19 @@ impl MqttHandle {
         self.shared.connected.signal(());
         Ok(())
     }
+
+    /// Waits for the next command the broker delivered.
+    /// Only names in the `commands` list given to [`start`] arrive here.
+    pub fn receive_command(&self) -> impl Future<Output = Command> {
+        self.shared.commands.receive()
+    }
 }
 
 /// Creates the MQTT client and the thread that publishes for it.
+///
+/// `commands` lists the command names the device accepts.
+/// On every connection the thread subscribes to the command topic of each one, and [`MqttHandle::receive_command`] returns what arrives.
+/// An empty list subscribes to nothing.
 ///
 /// Each call leaks one small `Shared` struct, because the thread that uses it runs forever.
 /// Call it once per boot.
@@ -192,7 +258,11 @@ impl MqttHandle {
 ///
 /// Returns [`MqttError::Client`] if esp-mqtt can't create the client,
 /// and [`MqttError::Thread`] if the publishing thread can't be spawned.
-pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, MqttError> {
+pub fn start(
+    device_id: &DeviceId,
+    broker: Broker<'_>,
+    commands: &'static [&'static str],
+) -> Result<MqttHandle, MqttError> {
     let url = format!("mqtt://{}:{}", broker.host, broker.port);
     log::info!("connecting to the MQTT broker at {url}");
     let availability = availability_topic(device_id);
@@ -200,8 +270,12 @@ pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, Mqt
     // One `Shared` per client, leaked to get a `&'static`.
     // `start` runs once per boot and the thread runs forever, so nothing would ever free it.
     let shared: &'static Shared = Box::leak(Box::new(Shared::new()));
-    let client = EspMqttClient::new_cb(&url, &config, move |event| on_event(shared, event))
-        .map_err(MqttError::Client)?;
+    // The callback must be `Send + 'static`, so it owns its own copy of the device ID.
+    let callback_device_id = device_id.clone();
+    let client = EspMqttClient::new_cb(&url, &config, move |event| {
+        on_event(shared, &callback_device_id, commands, event);
+    })
+    .map_err(MqttError::Client)?;
 
     let thread_device_id = device_id.clone();
     // TODO: supervise this thread. It drops the JoinHandle, so if the thread panics the client
@@ -209,7 +283,7 @@ pub fn start(device_id: &DeviceId, broker: Broker<'_>) -> Result<MqttHandle, Mqt
     // Runtime faults are parked for now (see section 11 of `docs/superpowers/specs/2026-12-11-fak-esp-design.md`).
     std::thread::Builder::new()
         .stack_size(6144)
-        .spawn(move || mqtt_thread(client, &thread_device_id, shared))
+        .spawn(move || mqtt_thread(client, &thread_device_id, commands, shared))
         .map_err(MqttError::Thread)?;
 
     Ok(MqttHandle { shared })
@@ -235,8 +309,24 @@ pub async fn publish_loop(
 }
 
 /// The thread that handles every interaction with the MQTT broker.
-fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared: &Shared) -> ! {
+fn mqtt_thread(
+    mut client: EspMqttClient<'static>,
+    device_id: &DeviceId,
+    commands: &'static [&'static str],
+    shared: &Shared,
+) -> ! {
     let availability = availability_topic(device_id);
+    let command_topics: Vec<String> = commands
+        .iter()
+        .map(|name| command_topic(device_id, name))
+        .collect();
+    // Retain handling 2: the broker sends no retained message when the device subscribes.
+    // A retained command would otherwise run again on every reconnect.
+    let subscribe_props: &'static esp_mqtt5_subscribe_property_config_t =
+        Box::leak(Box::new(esp_mqtt5_subscribe_property_config_t {
+            retain_handle: 2,
+            ..Default::default()
+        }));
     // EspMqttClient::publish can't send MQTT 5 properties yet, so they are set through the C API.
     let online_props: &'static esp_mqtt5_publish_property_config_t =
         Box::leak(Box::new(esp_mqtt5_publish_property_config_t::default()));
@@ -252,6 +342,14 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared:
             shared.readings.receive(),
         )) {
             Either::First(()) => {
+                // The session is persistent, but a broker restarted without persistence forgets it.
+                // Subscribing on every Connected covers that.
+                if let Err((topic, e)) =
+                    subscribe_commands(&mut client, &command_topics, subscribe_props)
+                {
+                    retry_online(shared, &format!("subscribing to {topic}"), e);
+                    continue;
+                }
                 let ts = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |elapsed| elapsed.as_secs());
@@ -295,6 +393,26 @@ fn mqtt_thread(mut client: EspMqttClient<'static>, device_id: &DeviceId, shared:
             }
         }
     }
+}
+
+/// Subscribes to every command topic with `QoS::AtLeastOnce`, setting `props` before each subscribe.
+/// Returns the topic that failed and why.
+fn subscribe_commands<'t>(
+    client: &mut EspMqttClient<'static>,
+    topics: &'t [String],
+    props: &'static esp_mqtt5_subscribe_property_config_t,
+) -> Result<(), (&'t str, EspError)> {
+    for topic in topics {
+        // SAFETY: `client.handle()` is the live client, and only this thread calls it.
+        // `props` is `'static` (leaked once, never mutated): esp-mqtt stores the pointer without copying it and reads it on the next subscribe, so it has to outlive the call.
+        // It only reads through it, and clears the pointer after that subscribe, so it is set before every one.
+        esp!(unsafe { esp_mqtt5_client_set_subscribe_property(client.handle(), props) })
+            .map_err(|e| (topic.as_str(), e))?;
+        client
+            .subscribe(topic, QoS::AtLeastOnce)
+            .map_err(|e| (topic.as_str(), e))?;
+    }
+    Ok(())
 }
 
 /// Logs a failed `online` publish and asks the thread to try again in 1 s.

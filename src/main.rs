@@ -67,6 +67,8 @@ const NETWORK: network::Config<'static> = network::Config {
         password: config::MQTT_PASSWORD,
     },
     wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
+    // lector-humedad has no commands yet.
+    commands: &[],
 };
 
 /// Why a task stopped.

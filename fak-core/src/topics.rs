@@ -45,6 +45,23 @@ pub fn reading_topic(device_id: &DeviceId, name: &str) -> String {
     format!("fak/v1/devices/{device_id}/readings/{name}")
 }
 
+/// Topic of one command sent to the device, `fak/v1/devices/{device_id}/commands/{name}`.
+#[must_use]
+pub fn command_topic(device_id: &DeviceId, name: &str) -> String {
+    format!("fak/v1/devices/{device_id}/commands/{name}")
+}
+
+/// The `{name}` segment of `topic` when it is a command topic of this device, else `None`.
+/// An empty name, or a name that holds another `/`, is not a command.
+#[must_use]
+pub fn command_name<'t>(device_id: &DeviceId, topic: &'t str) -> Option<&'t str> {
+    let name = topic
+        .strip_prefix("fak/v1/devices/")?
+        .strip_prefix(device_id.as_str())?
+        .strip_prefix("/commands/")?;
+    (!name.is_empty() && !name.contains('/')).then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,5 +106,45 @@ mod tests {
             reading_topic(&id, "moisture-01"),
             "fak/v1/devices/a0b7653f1c22/readings/moisture-01"
         );
+    }
+
+    #[test]
+    fn command_topic_layout() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(
+            command_topic(&id, "ping"),
+            "fak/v1/devices/a0b7653f1c22/commands/ping"
+        );
+    }
+
+    #[test]
+    fn command_name_round_trip() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &command_topic(&id, "ping")), Some("ping"));
+    }
+
+    #[test]
+    fn command_name_of_another_device_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        let other = DeviceId::from_mac([0, 0, 0, 0, 0, 1]);
+        assert_eq!(command_name(&id, &command_topic(&other, "ping")), None);
+    }
+
+    #[test]
+    fn command_name_of_a_readings_topic_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &reading_topic(&id, "moisture-01")), None);
+    }
+
+    #[test]
+    fn command_name_empty_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &command_topic(&id, "")), None);
+    }
+
+    #[test]
+    fn command_name_with_extra_segment_is_none() {
+        let id = DeviceId::from_mac(FIXTURE_MAC);
+        assert_eq!(command_name(&id, &command_topic(&id, "ping/extra")), None);
     }
 }

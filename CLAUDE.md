@@ -160,6 +160,8 @@ asking.
   rejected value fails the build, and a flash right after it writes the
   previous binary, so the board shows a normal boot. Check that the build
   passed before flashing.
+- A log line from the main task can reach the serial port many seconds after its timestamp (stdout buffering), while the MQTT thread's lines show at once.
+  A short capture after a trigger (a `mosquitto_pub`) misses it: keep reading for a minute before calling it missing.
 - Read at least 75 s of serial log for a setup failure test. The first
   WiFi association attempt often times out after 19 s, and SNTP and MQTT
   each wait 30 s, so a shorter window ends before the `E-NN` line.

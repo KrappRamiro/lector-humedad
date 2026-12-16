@@ -88,8 +88,8 @@ The helpers take `&dyn Debug`, like `fail_and_restart`, because `anyhow::Error`'
 
 Topic: `fak/v1/devices/{device_id}/commands/{name}`.
 
-- [ ] `fak-core/src/topics.rs`: `pub fn command_topic(device_id, name) -> String` and `pub fn command_name<'t>(device_id, topic: &'t str) -> Option<&'t str>` (the `{name}` segment when the topic is this device's command topic, else `None`). Host tests: round trip, other device, readings topic, empty name, extra segment.
-- [ ] `fak-esp/src/mqtt.rs`:
+- [x] `fak-core/src/topics.rs`: `pub fn command_topic(device_id, name) -> String` and `pub fn command_name<'t>(device_id, topic: &'t str) -> Option<&'t str>` (the `{name}` segment when the topic is this device's command topic, else `None`). Host tests: round trip, other device, readings topic, empty name, extra segment.
+- [x] `fak-esp/src/mqtt.rs`:
   - `pub struct Command { pub name: &'static str, pub payload: Vec<u8> }`. `name` is the matching entry of the device's command list, so no `String` is allocated.
   - `mqtt::start(device_id, broker, commands: &'static [&'static str])`. `network::Config` gets `pub commands: &'static [&'static str]` so it can go to the callback and the thread.
   - `Shared` gets `commands: Channel<CriticalSectionRawMutex, Command, 4>`.
@@ -101,9 +101,9 @@ Topic: `fak/v1/devices/{device_id}/commands/{name}`.
   - Doc on `Command` and in the spec: publishers send commands without retain and with a message expiry, because the persistent session (`session_expiry_interval: 300`, `mqtt.rs:133`) delivers QoS 1 commands queued while the device was offline up to 5 minutes late.
   - `MqttHandle::receive_command(&self) -> impl Future<Output = Command>` reads the channel.
   - Docs that say publish-only change: `mqtt.rs:1`, `lib.rs:9`.
-- [ ] `src/main.rs`: `commands: &[]` (lector-humedad has no commands yet).
-- [ ] Spec: add a short section "Commands" to `docs/superpowers/specs/2026-12-11-fak-esp-design.md` with the topic and the API, and remove "subscribe" from section 11 open points if listed there.
-- [ ] Board check (Claude runs it if the board is on USB): flash, boot to `published online`; with a temporary `commands: &["ping"]` and a temporary log in a task, `mosquitto_pub` to the command topic shows the log line. Revert the temporary code. If the board is not connected, note it in the PR body as untested.
+- [x] `src/main.rs`: `commands: &[]` (lector-humedad has no commands yet).
+- [x] Spec: add a short section "Commands" to `docs/superpowers/specs/2026-12-11-fak-esp-design.md` with the topic and the API, and remove "subscribe" from section 11 open points if listed there.
+- [x] Board check (Claude runs it if the board is on USB): flash, boot to `published online`; with a temporary `commands: &["ping"]` and a temporary log in a task, `mosquitto_pub` to the command topic shows the log line. Revert the temporary code. If the board is not connected, note it in the PR body as untested.
 
 ## Final
 
