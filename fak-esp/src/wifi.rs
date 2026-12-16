@@ -8,6 +8,7 @@ use esp_idf_svc::{
     sys::{EspError, esp, esp_wifi_set_max_tx_power},
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
+use fak_core::fault::{Fault, WifiFault};
 use fak_core::link::{Action, DOWN_LIMIT, LinkMonitor};
 use std::convert::Infallible;
 use thiserror::Error;
@@ -93,6 +94,26 @@ pub enum WifiError {
         /// The limit the outage reached, in seconds ([`DOWN_LIMIT`]).
         secs: u64,
     },
+}
+
+impl WifiError {
+    /// The code this failure shows on the display.
+    #[must_use]
+    pub fn fault(&self) -> Fault {
+        Fault::Wifi(match self {
+            Self::CreateDriver(_) => WifiFault::CreateDriver,
+            Self::WrapDriver(_) => WifiFault::WrapDriver,
+            Self::SsidTooLong => WifiFault::SsidTooLong,
+            Self::PasswordTooLong => WifiFault::PasswordTooLong,
+            Self::SetConfiguration(_) => WifiFault::SetConfiguration,
+            Self::StartDriver(_) => WifiFault::StartDriver,
+            Self::TxPower(_) => WifiFault::TxPower,
+            Self::Associate { .. } => WifiFault::Associate,
+            Self::IpAddress { .. } => WifiFault::IpAddress,
+            Self::IpInfo(_) => WifiFault::IpInfo,
+            Self::LinkDown { .. } => WifiFault::LinkLost,
+        })
+    }
 }
 
 /// Connects to the given WiFi network and waits until it has an IP address.

@@ -15,6 +15,7 @@ use esp_idf_svc::mqtt::client::{
 use esp_idf_svc::sys::{
     EspError, esp, esp_mqtt5_client_set_publish_property, esp_mqtt5_publish_property_config_t,
 };
+use fak_core::fault::{Fault, MqttFault};
 use fak_core::gauge::Gauge;
 use fak_core::topics::{availability_topic, reading_topic};
 use fak_core::{payload, topics::DeviceId};
@@ -49,6 +50,18 @@ pub enum MqttError {
     },
 }
 
+impl MqttError {
+    /// The code this failure shows on the display.
+    #[must_use]
+    pub fn fault(&self) -> Fault {
+        Fault::Mqtt(match self {
+            Self::Client(_) => MqttFault::Client,
+            Self::Thread(_) => MqttFault::Thread,
+            Self::ConnectTimeout { .. } => MqttFault::BrokerTimeout,
+        })
+    }
+}
+
 /// A reading waiting to be published by the MQTT thread.
 /// `payload` is the JSON body, already built by `payload::reading`.
 struct QueuedReading {
@@ -62,7 +75,7 @@ struct Shared {
     /// Raised when the client connects.
     /// Read by `MqttHandle::wait_connected`, which the caller runs once during boot.
     /// It blocks until the first connection, or fails after the timeout given to `wait_connected`.
-    /// Nothing resets it, so `wait_connected` only answers "did it connect at least once".
+    /// `wait_connected` raises it again after reading it, so it answers "did it connect at least once" on every call.
     connected: Signal<CriticalSectionRawMutex, ()>,
     /// Raised when the client connects.
     /// Read by the MQTT thread in its loop.
@@ -162,7 +175,11 @@ impl MqttHandle {
             MqttError::ConnectTimeout {
                 secs: timeout.as_secs(),
             }
-        })
+        })?;
+        // `wait` takes the value out of the signal.
+        // Raising it again keeps the answer for the next call.
+        self.shared.connected.signal(());
+        Ok(())
     }
 }
 

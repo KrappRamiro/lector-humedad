@@ -6,6 +6,7 @@ use esp_idf_svc::{
     sntp::{EspSntp, SntpConf, SyncStatus},
     sys::EspError,
 };
+use fak_core::fault::{Fault, SntpFault};
 use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 use thiserror::Error;
 
@@ -24,6 +25,18 @@ pub enum SntpError {
     /// The system clock reads a time before 1970.
     #[error("can't read the system clock after the SNTP sync")]
     Clock(#[source] SystemTimeError),
+}
+
+impl SntpError {
+    /// The code this failure shows on the display.
+    #[must_use]
+    pub fn fault(&self) -> Fault {
+        Fault::Sntp(match self {
+            Self::Start(_) => SntpFault::Start,
+            Self::Timeout { .. } => SntpFault::Timeout,
+            Self::Clock(_) => SntpFault::Clock,
+        })
+    }
 }
 
 /// Starts the SNTP client and waits until the clock has synced.

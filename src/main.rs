@@ -23,7 +23,11 @@ use esp_idf_svc::{
     wifi::{EspWifi, WifiDeviceId},
 };
 use fak_core::{
-    fault::Fault, gauge::Gauge, moisture::Calibration, readout::Readout, topics::DeviceId,
+    fault::{BootFault, Fault, MqttFault, WifiFault},
+    gauge::Gauge,
+    moisture::Calibration,
+    readout::Readout,
+    topics::DeviceId,
 };
 use fak_esp::{logging, mqtt, restart, sntp, wifi};
 use std::{convert::Infallible, pin::Pin};
@@ -62,45 +66,10 @@ fn show_on_display(screen: &mut TM1637Screen, readout: Readout<i16>) {
     }
 }
 
-/// Connects WiFi and derives the device id from the station MAC address.
-fn connect_wifi(
-    modem: Modem<'static>,
-    sysloop: EspSystemEventLoop,
-) -> anyhow::Result<(EspWifi<'static>, DeviceId)> {
-    // NVS holds the RF calibration data that the WiFi driver reads.
-    let nvs = EspDefaultNvsPartition::take().context("taking the default NVS partition")?;
-    let credentials = wifi::Credentials {
-        ssid: config::WIFI_SSID,
-        password: config::WIFI_PASSWORD,
-    };
-    let wifi =
-        wifi::connect(credentials, modem, sysloop, Some(nvs)).context("connecting to WiFi")?;
-    let mac = wifi
-        .get_mac(WifiDeviceId::Sta)
-        .context("reading the WiFi station MAC address")?;
-    let device_id = DeviceId::from_mac(mac);
-    log::info!("device id: {device_id}");
-    Ok((wifi, device_id))
-}
-
 /// Runs the WiFi monitor, and restarts the device if the link stays down too long.
 async fn wifi_task(wifi: &mut EspWifi<'static>) {
     let Err(e) = wifi::monitor(wifi).await;
     restart::fail_and_restart(&anyhow::Error::new(e));
-}
-
-/// Starts the MQTT client and waits for the broker to accept the connection.
-fn connect_mqtt(device_id: &DeviceId) -> anyhow::Result<mqtt::MqttHandle> {
-    let port: u16 = config::MQTT_PORT.parse().context("Parsing the MQTT port")?;
-    let broker = mqtt::Broker {
-        host: config::MQTT_HOST,
-        port,
-        password: config::MQTT_PASSWORD,
-    };
-    let mqtt = mqtt::start(device_id, broker).context("starting the MQTT client")?;
-    mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
-        .context("waiting for the MQTT broker")?;
-    Ok(mqtt)
 }
 
 /// What network setup hands over once everything is connected.
@@ -117,26 +86,65 @@ struct SetupFailure {
     source: anyhow::Error,
 }
 
-/// Connects WiFi, syncs the clock, and connects MQTT.
-/// Tags a failure with the `Fault` of the step that failed.
+impl SetupFailure {
+    /// Tags `error` with the code to show and the step that failed.
+    fn new<E>(fault: Fault, error: E, step: &'static str) -> Self
+    where
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        Self {
+            fault,
+            source: anyhow::Error::new(error).context(step),
+        }
+    }
+}
+
+/// Connects WiFi, derives the device id from the station MAC address, syncs the clock, and connects MQTT.
+/// Each failure carries the `Fault` of the step that failed.
 fn setup_network(
     modem: Modem<'static>,
     sysloop: EspSystemEventLoop,
 ) -> Result<Network, SetupFailure> {
-    let (wifi, device_id) = connect_wifi(modem, sysloop).map_err(|source| SetupFailure {
-        fault: Fault::Wifi,
-        source,
+    // NVS holds the RF calibration data that the WiFi driver reads.
+    let nvs = EspDefaultNvsPartition::take().map_err(|e| {
+        SetupFailure::new(
+            Fault::Boot(BootFault::Nvs),
+            e,
+            "taking the default NVS partition",
+        )
     })?;
+    let credentials = wifi::Credentials {
+        ssid: config::WIFI_SSID,
+        password: config::WIFI_PASSWORD,
+    };
+    let wifi = wifi::connect(credentials, modem, sysloop, Some(nvs))
+        .map_err(|e| SetupFailure::new(e.fault(), e, "connecting to WiFi"))?;
+    let mac = wifi.get_mac(WifiDeviceId::Sta).map_err(|e| {
+        SetupFailure::new(
+            Fault::Wifi(WifiFault::Mac),
+            e,
+            "reading the WiFi station MAC address",
+        )
+    })?;
+    let device_id = DeviceId::from_mac(mac);
+    log::info!("device id: {device_id}");
 
-    let sntp = sntp::sync(config::SNTP_SERVER, SNTP_SYNC_TIMEOUT).map_err(|e| SetupFailure {
-        fault: Fault::Sntp,
-        source: anyhow::Error::new(e).context("syncing time over SNTP"),
-    })?;
+    let sntp = sntp::sync(config::SNTP_SERVER, SNTP_SYNC_TIMEOUT)
+        .map_err(|e| SetupFailure::new(e.fault(), e, "syncing time over SNTP"))?;
 
-    let mqtt = connect_mqtt(&device_id).map_err(|source| SetupFailure {
-        fault: Fault::Mqtt,
-        source,
+    // build.rs writes the port from a `u16`, so parsing it can't fail.
+    let port: u16 = config::MQTT_PORT.parse().map_err(|e| {
+        SetupFailure::new(Fault::Mqtt(MqttFault::Client), e, "parsing the MQTT port")
     })?;
+    let broker = mqtt::Broker {
+        host: config::MQTT_HOST,
+        port,
+        password: config::MQTT_PASSWORD,
+    };
+    let mqtt = mqtt::start(&device_id, broker)
+        .map_err(|e| SetupFailure::new(e.fault(), e, "starting the MQTT client"))?;
+    mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
+        .map_err(|e| SetupFailure::new(e.fault(), e, "waiting for the MQTT broker"))?;
 
     Ok(Network {
         wifi,

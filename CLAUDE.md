@@ -104,8 +104,9 @@ asking.
 
 ### Debugging on the device
 
-- `run()` in `main.rs` starts the TM1637 before the network, so a WiFi,
-  SNTP or MQTT failure shows `E-01`, `E-02` or `E-03`. A dark display means
+- `run()` in `main.rs` starts the TM1637 before the network, so a setup
+  failure shows its code: WiFi `E-10` to `E-21`, SNTP `E-30` to `E-32`,
+  MQTT `E-40` to `E-42` (table in `fak-core/src/fault.rs`). A dark display means
   a failure before or during display init, or wiring or power. For the
   cause, read the serial log: `espflash reset -p /dev/ttyACMn`, then
   `cat /dev/ttyACMn` with a `timeout`. The port number changes between
