@@ -8,7 +8,10 @@ use thiserror::Error;
 
 /// Modules of this crate that will print debug logs
 pub const MODULES: &[&str] = &[
+    "fak_esp::adc",
     "fak_esp::display",
+    "fak_esp::display::tm1637",
+    "fak_esp::logging",
     "fak_esp::mqtt",
     "fak_esp::network",
     "fak_esp::restart",

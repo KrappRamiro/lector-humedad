@@ -46,6 +46,11 @@ const DEBUG_TARGETS: &[&str] = &[
 
 /// How often the latest readings are published.
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(60);
+// A zero interval makes the ticker fire on every poll and floods the readings queue.
+const _: () = assert!(
+    PUBLISH_INTERVAL.as_ticks() > 0,
+    "PUBLISH_INTERVAL must be above zero"
+);
 
 /// Maximum WiFi transmit power, in units of 0.25 dBm.
 /// The driver rounds it down to a supported step: 30 falls in `[28, 33]`, which gives 28, so 7 dBm
@@ -53,6 +58,11 @@ const PUBLISH_INTERVAL: Duration = Duration::from_secs(60);
 /// Some ESP32-C3 Super Mini boards have a bad antenna design and can't connect at full power.
 /// See <https://forum.arduino.cc/t/no-wifi-connect-with-esp32-c3-super-mini/1324046/24>
 const WIFI_MAX_TX_POWER: i8 = 30;
+// `esp_wifi_set_max_tx_power` rejects values outside 8 to 84, which would fail with E-16 on every boot.
+const _: () = assert!(
+    WIFI_MAX_TX_POWER >= 8 && WIFI_MAX_TX_POWER <= 84,
+    "WIFI_MAX_TX_POWER must be 8 to 84"
+);
 
 /// Where the device connects: WiFi, the time server and the MQTT broker, from `cfg.toml`.
 const NETWORK: network::Config<'static> = network::Config {

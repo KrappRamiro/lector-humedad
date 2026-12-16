@@ -51,6 +51,13 @@ pub fn command_topic(device_id: &DeviceId, name: &str) -> String {
     format!("fak/v1/devices/{device_id}/commands/{name}")
 }
 
+/// Whether `name` can be a command name: not empty, and without `/`, `+` or `#`.
+/// A `/` would add a topic level, and `+` or `#` would make the subscribe filter a wildcard.
+#[must_use]
+pub fn is_command_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '+', '#'])
+}
+
 /// The `{name}` segment of `topic` when it is a command topic of this device, else `None`.
 /// An empty name, or a name that holds another `/`, is not a command.
 #[must_use]
@@ -59,7 +66,7 @@ pub fn command_name<'t>(device_id: &DeviceId, topic: &'t str) -> Option<&'t str>
         .strip_prefix("fak/v1/devices/")?
         .strip_prefix(device_id.as_str())?
         .strip_prefix("/commands/")?;
-    (!name.is_empty() && !name.contains('/')).then_some(name)
+    is_command_name(name).then_some(name)
 }
 
 #[cfg(test)]
@@ -134,6 +141,19 @@ mod tests {
     fn command_name_of_a_readings_topic_is_none() {
         let id = DeviceId::from_mac(FIXTURE_MAC);
         assert_eq!(command_name(&id, &reading_topic(&id, "moisture-01")), None);
+    }
+
+    #[test]
+    fn valid_command_names() {
+        assert!(is_command_name("ping"));
+        assert!(is_command_name("relay-on"));
+    }
+
+    #[test]
+    fn invalid_command_names() {
+        for name in ["", "led/on", "a+b", "#"] {
+            assert!(!is_command_name(name), "{name:?}");
+        }
     }
 
     #[test]

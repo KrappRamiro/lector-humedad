@@ -1,5 +1,5 @@
 //! MQTT 5 client that publishes the device's availability and its readings, and receives its commands.
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either3, select3};
 use embassy_sync::channel::Channel;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Ticker, with_timeout};
@@ -18,8 +18,11 @@ use esp_idf_svc::sys::{
 };
 use fak_core::fault::{Fault, MqttFault};
 use fak_core::gauge::Gauge;
-use fak_core::topics::{availability_topic, command_name, command_topic, reading_topic};
+use fak_core::topics::{
+    availability_topic, command_name, command_topic, is_command_name, reading_topic,
+};
 use fak_core::{payload, topics::DeviceId};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Where the broker is and how to log in.
@@ -49,6 +52,12 @@ pub enum MqttError {
         /// The timeout that ran out, in seconds.
         secs: u64,
     },
+    /// A command name is empty or holds `/`, `+` or `#`, so it can't be a topic segment.
+    #[error("command name `{name}` is empty or holds `/`, `+` or `#`")]
+    CommandName {
+        /// The rejected name.
+        name: &'static str,
+    },
 }
 
 impl MqttError {
@@ -59,6 +68,7 @@ impl MqttError {
             Self::Client(_) => MqttFault::Client,
             Self::Thread(_) => MqttFault::Thread,
             Self::ConnectTimeout { .. } => MqttFault::BrokerTimeout,
+            Self::CommandName { .. } => MqttFault::CommandName,
         })
     }
 }
@@ -76,6 +86,9 @@ struct QueuedReading {
 /// Publishers send commands without retain and with a message expiry.
 /// The session is persistent (`session_expiry_interval` of 300 s), so the broker keeps commands sent with `QoS::AtLeastOnce` while the device is offline and delivers them up to 5 minutes late.
 /// The device subscribes with "do not send retained messages", so a retained command is not sent again on reconnect.
+/// Delivery is best effort: the device queues at most 4 commands.
+/// A command that arrives while the queue is full is acknowledged to the broker and dropped with a warning, so the broker never sends it again.
+/// A device that lists commands has to read them with [`MqttHandle::receive_command`] in a task of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     /// The matching entry of the device's command list, so no `String` is allocated.
@@ -96,6 +109,13 @@ struct Shared {
     /// Read by the MQTT thread in its loop.
     /// After every Connected, including reconnects, it publishes online.
     online_requested: Signal<CriticalSectionRawMutex, ()>,
+    /// Raised when the client connects, and again after a failed subscribe while the link is up.
+    /// Read by the MQTT thread, which then subscribes to every command topic.
+    /// It is apart from `online_requested`, so a failed subscribe never holds back `online`.
+    subscribe_requested: Signal<CriticalSectionRawMutex, ()>,
+    /// True between Connected and Disconnected.
+    /// A failed subscribe is retried only while it is true; the next Connected subscribes again anyway.
+    link_up: AtomicBool,
     /// Readings go from the publish task to the MQTT thread through this queue.
     /// It holds 8 readings. When it is full, `send_reading` drops the new one.
     // TODO: dropping is temporary. Readings that cannot be sent must go to flash.
@@ -110,6 +130,8 @@ impl Shared {
         Self {
             connected: Signal::new(),
             online_requested: Signal::new(),
+            subscribe_requested: Signal::new(),
+            link_up: AtomicBool::new(false),
             readings: Channel::new(),
             commands: Channel::new(),
         }
@@ -126,8 +148,10 @@ fn on_event(
 ) {
     match event.payload() {
         EventPayload::Connected(_) => {
+            shared.link_up.store(true, Ordering::Relaxed);
             shared.connected.signal(());
             shared.online_requested.signal(());
+            shared.subscribe_requested.signal(());
         }
         EventPayload::Received {
             topic: Some(topic),
@@ -138,7 +162,10 @@ fn on_event(
         // Chunked messages carry no topic after the first chunk.
         // Commands are small, so a chunked message is not a command.
         EventPayload::Received { .. } => log::warn!("dropping a chunked MQTT message"),
-        EventPayload::Disconnected => log::warn!("MQTT disconnected"),
+        EventPayload::Disconnected => {
+            shared.link_up.store(false, Ordering::Relaxed);
+            log::warn!("MQTT disconnected");
+        }
         EventPayload::Error(_) => log::error!("MQTT error! See esp-mqtt log above"),
         _ => {}
     }
@@ -256,13 +283,17 @@ impl MqttHandle {
 ///
 /// # Errors
 ///
-/// Returns [`MqttError::Client`] if esp-mqtt can't create the client,
+/// Returns [`MqttError::CommandName`] if a name in `commands` can't be a topic segment,
+/// [`MqttError::Client`] if esp-mqtt can't create the client,
 /// and [`MqttError::Thread`] if the publishing thread can't be spawned.
 pub fn start(
     device_id: &DeviceId,
     broker: Broker<'_>,
     commands: &'static [&'static str],
 ) -> Result<MqttHandle, MqttError> {
+    if let Some(name) = commands.iter().copied().find(|name| !is_command_name(name)) {
+        return Err(MqttError::CommandName { name });
+    }
     let url = format!("mqtt://{}:{}", broker.host, broker.port);
     log::info!("connecting to the MQTT broker at {url}");
     let availability = availability_topic(device_id);
@@ -337,19 +368,21 @@ fn mqtt_thread(
         }));
 
     loop {
-        match block_on(select(
+        match block_on(select3(
             shared.online_requested.wait(),
+            shared.subscribe_requested.wait(),
             shared.readings.receive(),
         )) {
-            Either::First(()) => {
+            Either3::Second(()) => {
                 // The session is persistent, but a broker restarted without persistence forgets it.
                 // Subscribing on every Connected covers that.
                 if let Err((topic, e)) =
                     subscribe_commands(&mut client, &command_topics, subscribe_props)
                 {
-                    retry_online(shared, &format!("subscribing to {topic}"), e);
-                    continue;
+                    retry_subscribe(shared, topic, e);
                 }
+            }
+            Either3::First(()) => {
                 let ts = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |elapsed| elapsed.as_secs());
@@ -373,7 +406,7 @@ fn mqtt_thread(
                 }
             }
 
-            Either::Second(QueuedReading { name, payload }) => {
+            Either3::Third(QueuedReading { name, payload }) => {
                 let topic = reading_topic(device_id, name);
                 // SAFETY: only this thread calls the client. `reading_props` is `'static`
                 // (leaked once, never mutated), so the pointer the C client keeps stays
@@ -423,4 +456,18 @@ fn retry_online(shared: &Shared, step: &str, e: EspError) {
     log::warn!("online failed while {step}, retrying in 1 s: {e}");
     FreeRtos::delay_ms(1000);
     shared.online_requested.signal(());
+}
+
+/// Logs a failed subscribe and, while the link is up, asks the thread to subscribe again in 1 s.
+/// While the link is down it waits: the next Connected raises `subscribe_requested` again.
+fn retry_subscribe(shared: &Shared, topic: &str, e: EspError) {
+    if shared.link_up.load(Ordering::Relaxed) {
+        log::warn!("subscribing to {topic} failed, retrying in 1 s: {e}");
+        FreeRtos::delay_ms(1000);
+        shared.subscribe_requested.signal(());
+    } else {
+        log::warn!(
+            "subscribing to {topic} failed while disconnected, retrying on the next connection: {e}"
+        );
+    }
 }

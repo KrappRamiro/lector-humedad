@@ -183,11 +183,18 @@ pub enum MqttFault {
     Thread,
     /// The broker didn't accept the connection in time, `E-42`.
     BrokerTimeout,
+    /// A command name that can't be a topic segment, `E-43`.
+    CommandName,
 }
 
 impl MqttFault {
     /// Every variant, for the tests that check the code table.
-    pub const ALL: [Self; 3] = [Self::Client, Self::Thread, Self::BrokerTimeout];
+    pub const ALL: [Self; 4] = [
+        Self::Client,
+        Self::Thread,
+        Self::BrokerTimeout,
+        Self::CommandName,
+    ];
 
     /// The number shown after `E-`.
     #[must_use]
@@ -196,6 +203,7 @@ impl MqttFault {
             Self::Client => 40,
             Self::Thread => 41,
             Self::BrokerTimeout => 42,
+            Self::CommandName => 43,
         }
     }
 }
@@ -360,6 +368,7 @@ mod tests {
         assert_eq!(MqttFault::Client.code(), 40);
         assert_eq!(MqttFault::Thread.code(), 41);
         assert_eq!(MqttFault::BrokerTimeout.code(), 42);
+        assert_eq!(MqttFault::CommandName.code(), 43);
         assert_eq!(HardwareFault::DisplayClkPin.code(), 50);
         assert_eq!(HardwareFault::DisplayDioPin.code(), 51);
         assert_eq!(HardwareFault::DisplayInit.code(), 52);
@@ -377,7 +386,7 @@ mod tests {
         const BOOT: usize = 4;
         const WIFI: usize = 12;
         const SNTP: usize = 3;
-        const MQTT: usize = 3;
+        const MQTT: usize = 4;
         const HARDWARE: usize = 5;
         const TASK: usize = 3;
         fn check<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], count: usize) {
@@ -413,7 +422,10 @@ mod tests {
         };
         check(&SntpFault::ALL, SNTP);
         let _ = |f: MqttFault| match f {
-            MqttFault::Client | MqttFault::Thread | MqttFault::BrokerTimeout => (),
+            MqttFault::Client
+            | MqttFault::Thread
+            | MqttFault::BrokerTimeout
+            | MqttFault::CommandName => (),
         };
         check(&MqttFault::ALL, MQTT);
         let _ = |f: HardwareFault| match f {
