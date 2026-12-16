@@ -200,6 +200,8 @@ asking.
 
 ### Working style
 
+- When a check finds something to fix in code or docs, fix it in the same session.
+  Don't defer it to a later request; only replies posted to GitHub wait for the user.
 - When a change moves existing code, keep every error path: an `?` replaced
   by `if let Ok` drops the error silently. Compare each `?` before and after.
 - When a problem may come from the editor, read its config in
