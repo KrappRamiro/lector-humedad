@@ -4,6 +4,21 @@ An ESP32-C3 device that reads soil moisture, shows it on a 7-segment display
 and publishes it over MQTT. This is a learning project: the user knows Rust
 but is rusty, and is relearning embedded and ESP32 concepts.
 
+## Layout
+
+- `src/` holds only `main.rs` and `config.rs` (plus `build.rs` at the root).
+  Reusable firmware code is in the `fak-esp` crate, and pure logic with host tests is in `fak-core`.
+- `fak-esp` features: `tm1637` (display driver) and `moisture` (sensor).
+  The library never restarts the device; `main.rs` decides.
+- Future devices go in this workspace, one binary crate each.
+  `lector-humedad` stays the root package for now.
+- Error codes: the table lives in `docs/superpowers/specs/2026-12-11-fak-esp-design.md` section 8 and in `fak-core/src/fault.rs`.
+  A new failure that stops the device gets its own code in its area's free range.
+  A device's own failures use `DeviceFault`, `E-70` to `E-99`.
+- Log targets of moved modules start with `fak_esp::` (listed in `fak_esp::logging::MODULES`).
+  The binary's own targets are in `DEBUG_TARGETS` in `src/main.rs`.
+  Levels are set after the display init, so log lines before it print only warnings and errors.
+
 ## Which document decides
 
 1. The user's message in this session.
@@ -66,8 +81,10 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
      attenuation (about 0 to 3.6 V).
    - Calibrate each unit by reading dry and wet values. Never hardcode a
      moisture threshold.
+   - Code: `fak-esp/src/moisture.rs`.
 2. **TM1637 4-digit 7-segment display.** TM1637 uses its own 2-wire CLK/DIO
    protocol. It is not I2C: don't use the I2C driver.
+   - Code: `fak-esp/src/display/tm1637.rs`.
 
 ## Local MQTT broker
 
@@ -102,21 +119,20 @@ asking.
 
 ## Traps and practices
 
-### Debugging on the device
+### Build and manifests
 
-- `run()` in `main.rs` starts the TM1637 before the network, so a setup
-  failure shows its code: WiFi `E-10` to `E-21`, SNTP `E-30` to `E-32`,
-  MQTT `E-40` to `E-42` (table in `fak-core/src/fault.rs`). A dark display means
-  a failure before or during display init, or wiring or power. For the
-  cause, read the serial log: `espflash reset -p /dev/ttyACMn`, then
-  `cat /dev/ttyACMn` with a `timeout`. The port number changes between
-  sessions (`ttyACM0` or `ttyACM1`): check `/dev` first. Run the reset
-  before starting `cat`: while `cat` holds the port, `espflash reset`
-  hangs.
-- `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash
-  without it.
-- MQTT `select() timeout` while the broker answers on the PC means the PC
-  firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
+- Editing `package.metadata.esp-idf-sys` doesn't rerun the ESP-IDF build,
+  because no `esp-idf-sys` rerun rule tracks `Cargo.toml`. Fix:
+  `touch sdkconfig.defaults`, rebuild debug and release, and check
+  `*/out/main/idf_component.yml` (not `managed_components`).
+- The `espressif/mqtt` metadata must be in exactly one manifest
+  (`fak-esp/Cargo.toml`), and that crate must be a direct dependency of the
+  root package.
+- A library's `cargo::rustc-link-arg` doesn't reach the binary. Fix: the
+  binary keeps `esp-idf-svc` as a direct dependency and its
+  `embuild::espidf::sysenv::output()` call in `build.rs`.
+- `--all-features` hides a broken no-feature build of `fak-esp`. The gate
+  runs a second clippy with `-p fak-esp --no-default-features`.
 - An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
   after a forced rerun (`touch sdkconfig.defaults`) is not a stale file:
   esp-idf-sys rewrites it only when its contents change and deletes it
@@ -124,6 +140,21 @@ asking.
   date. Old `esp-idf-sys/<hash>` dirs also linger; the one whose `out/`
   has new files is the active one.
 
+### Debugging on the device
+
+- `main()` in `main.rs` sets up the TM1637 right after taking the
+  peripherals, so almost every failure shows its `E-NN` code (table in
+  `fak-core/src/fault.rs`). `E-02` (taking the peripherals) and `E-50` to
+  `E-52` (the display itself) can only be logged, so a dark display means
+  one of those, or wiring or power. For the cause, read the serial log:
+  `espflash reset -p /dev/ttyACMn`, then `cat /dev/ttyACMn` with a
+  `timeout`. The port number changes between sessions (`ttyACM0` or
+  `ttyACM1`): check `/dev` first. Run the reset before starting `cat`:
+  while `cat` holds the port, `espflash reset` hangs.
+- `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash
+  without it.
+- MQTT `select() timeout` while the broker answers on the PC means the PC
+  firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
 - To test a failure with a broken `cfg.toml` value, keep the value inside
   the `build.rs` rules (SSID at most 32 bytes: prefix one character). A
   rejected value fails the build, and a flash right after it writes the

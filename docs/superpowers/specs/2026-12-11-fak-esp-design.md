@@ -3,6 +3,36 @@
 Status: draft, 2026-12-11. Implementation plan:
 `docs/superpowers/plans/2026-12-11-fak-esp.md`.
 
+Implemented on 2026-12-15, on branch `feat/fak-esp`. The text below is kept
+as it was written. These things differ in the code:
+
+- `missing_docs` is a workspace lint (`[workspace.lints.rust]` in the root
+  `Cargo.toml`), not `#![warn(missing_docs)]` in `fak-esp/src/lib.rs`
+  (section 9). It also covers `fak-core` and the binary.
+- `fak-esp/Cargo.toml` has no `description`, and its features use `#`
+  comments after `[dependencies]` (section 4).
+- `logging::install` can panic if a logger is already installed: the
+  `esp-idf-svc` logger unwraps `set_logger` (section 7 says it can't fail).
+- `LoggingError::SetLevel` has the field `log_target`, and the messages of
+  `LoggingError` and `SntpError` start with "can't ..." or say "the
+  deadline of {ms} ms" (section 7).
+- `MqttHandle::wait_connected` raises the `connected` signal again after it
+  succeeds, so every later call returns at once (section 7).
+- `SampleError` prints its cause in the message ("reading the ADC: {0}"),
+  because `run` logs only that error and never walks its source chain
+  (section 7).
+- `main.rs` adds the step to the boot errors that are a bare `EspError`
+  (`.context("taking the peripherals")` and three more), so the log names
+  the step, not only the code (section 7 passes `e.into()`).
+- `MoistureGauge` and `Tm1637Screen` have no `Debug` (section 9, C-DEBUG).
+- `Brightness` is re-exported at `fak_esp::display::tm1637::Brightness`, not
+  at the crate root (section 7).
+- The `MQTT_PORT` panic message reads "CFG_MQTT_PORT must be a u16: build.rs
+  writes it from cfg.toml `mqtt_port`" (section 7).
+- Board tests not run: the access point off for more than 3 minutes
+  (`E-21`, plan Task 5 Steps 4-5 and Task 13 Step 7) and the physical
+  display checks (plan Task 11 Step 8).
+
 This document describes a third workspace crate, `fak-esp`: a library that
 holds every piece of firmware code that another fak device could reuse. After
 the change, the `lector-humedad` binary keeps only what makes it this device:
