@@ -29,6 +29,8 @@ tm1637-embedded-hal = { workspace = true, optional = true }
 [features]
 # The TM1637 4-digit display driver, `display::tm1637`.
 tm1637 = ["dep:tm1637-embedded-hal"]
+# The capacitive soil moisture sensor, `moisture`.
+moisture = []
 
 [lints]
 workspace = true

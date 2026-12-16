@@ -1,20 +1,53 @@
+//! The capacitive soil moisture sensor: sampling through the ADC and the gauge that holds the reading.
+
 use std::{
     cell::Cell,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{SystemTime, SystemTimeError, UNIX_EPOCH},
 };
 
 use embassy_time::{Duration, Timer};
-use esp_idf_svc::hal::{
-    adc::{
-        AdcChannel, attenuation,
-        oneshot::{AdcChannelDriver, AdcDriver, config::AdcChannelConfig},
+use esp_idf_svc::{
+    hal::{
+        adc::{
+            AdcChannel, attenuation,
+            oneshot::{AdcChannelDriver, AdcDriver, config::AdcChannelConfig},
+        },
+        gpio::ADCPin,
     },
-    gpio::ADCPin,
+    sys::EspError,
 };
 use fak_core::{
+    fault::{Fault, HardwareFault},
     gauge::{Gauge, Reading, Value},
     moisture::Calibration,
 };
+
+/// The failure that stops the device while setting up the sensor.
+#[derive(Debug, thiserror::Error)]
+pub enum MoistureError {
+    /// The ADC channel of the sensor pin couldn't be configured.
+    #[error("setting up the moisture sensor's ADC channel")]
+    Channel(#[source] EspError),
+}
+
+impl MoistureError {
+    /// The code of this failure.
+    #[must_use]
+    pub fn fault(&self) -> Fault {
+        Fault::Hardware(match self {
+            Self::Channel(_) => HardwareFault::MoistureChannel,
+        })
+    }
+}
+
+/// A failed sample. `run` logs it and keeps going, so it stays private.
+#[derive(Debug, thiserror::Error)]
+enum SampleError {
+    #[error("reading the ADC")]
+    Adc(#[from] EspError),
+    #[error("reading the system clock")]
+    Clock(#[from] SystemTimeError),
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Sample {
@@ -23,12 +56,15 @@ struct Sample {
     ts: u64,
 }
 
+/// The gauge that holds the latest soil moisture reading.
 pub struct MoistureGauge {
     name: &'static str,
     latest: Cell<Option<Sample>>,
 }
 
 impl MoistureGauge {
+    /// Creates a gauge with no reading yet.
+    #[must_use]
     pub fn new(name: &'static str) -> Self {
         Self {
             name,
@@ -77,6 +113,11 @@ pub struct MoistureSensor<'d, C: AdcChannel> {
 }
 
 impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
+    /// Configures the ADC channel of `pin` and creates the sensor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MoistureError::Channel`] when the ADC channel can't be configured.
     pub fn new(
         calibration: Calibration,
         // Any pin wired to the ADC channel `C`.
@@ -84,14 +125,15 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
         // The ADC unit that channel belongs to.
         adc: &'d AdcDriver<'d, C::AdcUnit>,
         refresh_interval: Duration,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self, MoistureError> {
         // `DB_12` is the widest input range; the sensor outputs up to 3.0 V.
         let adc_config = AdcChannelConfig {
             attenuation: attenuation::DB_12,
             ..Default::default()
         };
 
-        let adc_channel_driver = AdcChannelDriver::new(adc, pin, &adc_config)?;
+        let adc_channel_driver =
+            AdcChannelDriver::new(adc, pin, &adc_config).map_err(MoistureError::Channel)?;
 
         Ok(Self {
             calibration,
@@ -99,7 +141,8 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
             refresh_interval,
         })
     }
-    fn sample(&mut self) -> anyhow::Result<Sample> {
+
+    fn sample(&mut self) -> Result<Sample, SampleError> {
         const READING_ITERATIONS: u32 = 30;
         let mut total_sum: u32 = 0;
         for _ in 0..READING_ITERATIONS {
@@ -118,6 +161,8 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
         })
     }
 
+    /// Samples the sensor forever, storing each result in `gauge`.
+    /// A failed sample is logged once and stored as no reading, and sampling goes on.
     pub async fn run(&mut self, gauge: &MoistureGauge) {
         let mut failing = false;
         loop {

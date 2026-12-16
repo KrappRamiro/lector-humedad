@@ -2,9 +2,7 @@
 //! display and publishes it over MQTT.
 
 mod config;
-mod moisture_sensor;
 
-use crate::moisture_sensor::{MoistureGauge, MoistureSensor};
 use anyhow::Context as _;
 use embassy_futures::select::select_array;
 use embassy_time::Duration;
@@ -25,7 +23,9 @@ use fak_esp::{
         self,
         tm1637::{Brightness, Tm1637Screen},
     },
-    logging, mqtt, network, restart, wifi,
+    logging,
+    moisture::{MoistureGauge, MoistureSensor},
+    mqtt, network, restart, wifi,
 };
 use std::{convert::Infallible, pin::Pin};
 
@@ -43,7 +43,7 @@ const TASK_NAMES: [&str; 4] = ["moisture_sensor", "display", "MQTT publish", "Wi
 /// ESP-IDF matches tags exactly, so `lector_humedad` does not cover submodules.
 const DEBUG_TARGETS: &[&str] = &[
     "lector_humedad",
-    //"lector_humedad::moisture_sensor",
+    //"fak_esp::moisture",
 ];
 
 /// Where the device connects: WiFi, the time server and the MQTT broker, from `cfg.toml`.
