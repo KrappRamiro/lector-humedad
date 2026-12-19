@@ -4,26 +4,19 @@
 mod config;
 
 use embassy_time::Duration;
-use esp_idf_svc::{
-    eventloop::EspSystemEventLoop,
-    hal::{peripherals::Peripherals, task::block_on},
-    nvs::EspDefaultNvsPartition,
-};
 use fak_core::{
-    fault::{BootFault, Fault, TaskFault},
+    fault::TaskFault,
     gauge::{Gauge, LatestGauge},
     moisture::Calibration,
-    readout::Readout,
     tx_power::TxPower,
 };
 use fak_esp::{
-    adc,
+    adc, boot,
     buzzer::PassiveBuzzer,
     display::{
         self,
         tm1637::{Brightness, Tm1637Screen},
     },
-    logging,
     moisture::MoistureSensor,
     mqtt, network, restart, tasks, wifi,
 };
@@ -78,20 +71,7 @@ const NETWORK: network::Config<'static> = network::Config {
 };
 
 fn main() {
-    // It is necessary to call this function once. Otherwise, some patches to the runtime
-    // implemented by esp-idf-sys might not link properly. See https://github.com/esp-rs/esp-idf-template/issues/71
-    esp_idf_svc::sys::link_patches();
-    // It can't fail, so it goes first and every later failure is logged.
-    logging::install();
-
-    // Peripherals::take() , using a singleton, makes sure you dont try to interact with a pin in two different pieces of code
-    // The display needs its pins from here, so this failure can only be logged.
-    let peripherals = Peripherals::take().unwrap_or_else(|e| {
-        restart::fail_early(
-            Fault::Boot(BootFault::Peripherals),
-            &anyhow::Error::new(e).context("taking the peripherals"),
-        )
-    });
+    let peripherals = boot::start();
 
     // The buzzer goes first, so a display failure, which can't show its code, still sounds it.
     // A buzzer failure can only be logged.
@@ -106,44 +86,23 @@ fn main() {
     let mut buzzer = buzzer.unwrap_or_else(|e| restart::fail_early_on(e));
 
     // Set up the display as early as possible, so later failures can show their code.
-    let mut screen = block_on(Tm1637Screen::new(
-        peripherals.pins.gpio5,
-        peripherals.pins.gpio6,
-        Brightness::L5,
-    ))
-    .unwrap_or_else(|e| restart::fail_sounding_on(&mut buzzer, e));
-    display::show_blocking(&mut screen, Readout::NoReading);
+    let mut screen = boot::screen(
+        &mut buzzer,
+        Tm1637Screen::new(
+            peripherals.pins.gpio5,
+            peripherals.pins.gpio6,
+            Brightness::L5,
+        ),
+    );
 
     // From here on, every failure shows its code and sounds it.
-    if let Err(e) =
-        logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied())
-    {
-        restart::fail_on(&mut screen, &mut buzzer, e);
-    }
+    boot::debug_targets(&mut screen, &mut buzzer, DEBUG_TARGETS);
 
     log::info!("Welcome to lector humedad!");
     log::info!("MQTT host: {}", config::MQTT_HOST);
     log::info!("WiFi SSID: {}", config::WIFI_SSID);
 
-    let sysloop = EspSystemEventLoop::take().unwrap_or_else(|e| {
-        restart::fail(
-            &mut screen,
-            &mut buzzer,
-            Fault::Boot(BootFault::EventLoop),
-            &anyhow::Error::new(e).context("taking the system event loop"),
-        )
-    });
-    // NVS holds the RF calibration data that the WiFi driver reads.
-    let nvs = EspDefaultNvsPartition::take().unwrap_or_else(|e| {
-        restart::fail(
-            &mut screen,
-            &mut buzzer,
-            Fault::Boot(BootFault::Nvs),
-            &anyhow::Error::new(e).context("taking the default NVS partition"),
-        )
-    });
-    let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-        .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
+    let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem);
 
     let adc1 = adc::adc1(peripherals.adc1)
         .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));

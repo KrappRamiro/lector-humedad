@@ -2,6 +2,7 @@
 //!
 //! The crate holds the parts that every device needs:
 //!
+//! - [`boot`]: the boot steps every device runs, in order, from its `main`.
 //! - [`restart`]: logs why a failure happened and restarts the device, after showing the code and sounding it in Morse with [`restart::fail`].
 //! - [`logging`]: installs the logger and sets the level of each module.
 //! - [`adc`]: creates the ADC1 driver that analog sensors share.
@@ -15,7 +16,7 @@
 //!
 //! A sensor stores its readings in a [`fak_core::gauge::LatestGauge`], which the display loop and [`mqtt::publish_loop`] read.
 //!
-//! The library never restarts the device.
+//! Outside [`boot`], the library never restarts the device.
 //! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail_on`].
 //!
 //! Every public error implements [`fak_core::fault::HasFault`], whose `fault()` returns a [`fak_core::fault::Fault`].
@@ -34,32 +35,20 @@
 //!   `esp-idf-sys` reads the `espressif/mqtt` component metadata (in `fak-esp/Cargo.toml`) only from the root package and its direct dependencies.
 //! - The device crate must also depend on `esp-idf-svc` directly, and call `embuild::espidf::sysenv::output()` in its `build.rs`.
 //!   A library's `cargo::rustc-link-arg` lines don't reach the binary.
-//! - The library never takes a peripheral singleton (`Peripherals`, `EspSystemEventLoop`, `EspDefaultNvsPartition`).
-//!   The device takes them and passes them in.
+//! - Only [`boot`] takes the peripheral singletons (`Peripherals`, `EspSystemEventLoop`, `EspDefaultNvsPartition`).
+//!   Every other module receives what it needs from the device.
 //!
 //! # Example
 //!
 //! The boot sequence of a device, shortened from the `main` of `lector-humedad`.
 //!
 //! ```no_run
-//! # use esp_idf_svc::{
-//! #     eventloop::EspSystemEventLoop,
-//! #     hal::{peripherals::Peripherals, task::block_on},
-//! #     nvs::EspDefaultNvsPartition,
-//! # };
-//! # use fak_core::{
-//! #     fault::{BootFault, Fault},
-//! #     gauge::{Gauge, LatestGauge},
-//! #     readout::Readout,
-//! # };
+//! # use fak_core::{fault::TaskFault, gauge::{Gauge, LatestGauge}};
 //! # use fak_esp::{
-//! #     adc,
+//! #     adc, boot,
 //! #     buzzer::PassiveBuzzer,
-//! #     display::{
-//! #         self,
-//! #         tm1637::{Brightness, Tm1637Screen},
-//! #     },
-//! #     logging, mqtt, network, restart, wifi,
+//! #     display::{self, tm1637::{Brightness, Tm1637Screen}},
+//! #     mqtt, network, restart, tasks, wifi,
 //! # };
 //! // Placeholder values. A real device reads them from its own configuration.
 //! const NETWORK: network::Config<'static> = network::Config {
@@ -68,18 +57,12 @@
 //!     broker: mqtt::Broker { host: "192.168.1.10", port: 1883, password: "broker-password" },
 //!     // `None` keeps the driver default. See `fak_core::tx_power::TxPower`.
 //!     wifi_max_tx_power: None,
-//!     // Received on `fak/v1/devices/{device_id}/commands/ping`.
-//!     commands: &["ping"],
+//!     // A device that lists commands reads them with `mqtt::MqttHandle::receive_command`, in a task of its own.
+//!     commands: &[],
 //! };
 //!
 //! fn main() {
-//!     esp_idf_svc::sys::link_patches();
-//!     logging::install();
-//!
-//!     let peripherals = Peripherals::take()
-//!         .unwrap_or_else(|e| {
-//!             restart::fail_early(Fault::Boot(BootFault::Peripherals), &anyhow::Error::new(e).context("taking the peripherals"))
-//!         });
+//!     let peripherals = boot::start();
 //!     // The buzzer goes before the display, so a display failure still sounds its code.
 //!     let mut buzzer = PassiveBuzzer::new(
 //!         peripherals.ledc.timer0,
@@ -87,50 +70,33 @@
 //!         peripherals.pins.gpio10,
 //!     )
 //!     .unwrap_or_else(|e| restart::fail_early_on(e));
-//!     let mut screen = block_on(Tm1637Screen::new(
-//!         peripherals.pins.gpio5,
-//!         peripherals.pins.gpio6,
-//!         Brightness::L5,
-//!     ))
-//!     .unwrap_or_else(|e| restart::fail_sounding_on(&mut buzzer, e));
-//!     display::show_blocking(&mut screen, Readout::NoReading);
+//!     let mut screen = boot::screen(
+//!         &mut buzzer,
+//!         Tm1637Screen::new(peripherals.pins.gpio5, peripherals.pins.gpio6, Brightness::L5),
+//!     );
 //!
 //!     // The display is up, so from here on every failure shows and sounds its code before the restart.
-//!     // An `EspError` has no code of its own, so the device passes one, and a context message for the log.
-//!     let sysloop = EspSystemEventLoop::take()
-//!         .unwrap_or_else(|e| {
-//!             let reason = anyhow::Error::new(e).context("taking the system event loop");
-//!             restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::EventLoop), &reason)
-//!         });
-//!     let nvs = EspDefaultNvsPartition::take()
-//!         .unwrap_or_else(|e| {
-//!             let reason = anyhow::Error::new(e).context("taking the default NVS partition");
-//!             restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::Nvs), &reason)
-//!         });
+//!     boot::debug_targets(&mut screen, &mut buzzer, &["my_device"]);
 //!     // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up for as long as the device runs.
-//!     let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-//!         .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
+//!     let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem);
 //!     let _adc1 = adc::adc1(peripherals.adc1)
 //!         .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
 //!
 //!     // A sensor task stores its readings here; see `moisture::MoistureSensor::run`.
 //!     let gauge = LatestGauge::new("moisture-01");
 //!     let gauges: [&dyn Gauge; 1] = [&gauge];
-//!     block_on(async {
-//!         let interval = mqtt::PublishInterval::new(embassy_time::Duration::from_secs(60))
-//!             .expect("the interval is above zero");
-//!         let publish = mqtt::publish_loop(&gauges, &network.mqtt, interval);
-//!         let commands = async {
-//!             loop {
-//!                 let command = network.mqtt.receive_command().await;
-//!                 log::info!("received {}", command.name);
-//!             }
-//!         };
-//!         embassy_futures::select::select(publish, commands).await;
-//!     });
+//!     let interval = mqtt::PublishInterval::new(embassy_time::Duration::from_secs(60))
+//!         .expect("the interval is above zero");
+//!     let exit = tasks::run_until_exit([
+//!         tasks::forever(TaskFault::Display, display::display_loop(&gauge, &mut screen)),
+//!         tasks::forever(TaskFault::Publish, mqtt::publish_loop(&gauges, &network.mqtt, interval)),
+//!         tasks::wifi_monitor(&mut network.wifi),
+//!     ]);
+//!     restart::fail_on(&mut screen, &mut buzzer, exit);
 //! }
 //! ```
 pub mod adc;
+pub mod boot;
 #[cfg(feature = "buzzer")]
 pub mod buzzer;
 pub mod display;

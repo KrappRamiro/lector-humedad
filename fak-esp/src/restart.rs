@@ -11,8 +11,8 @@
 //! - [`fail`], [`fail_sounding`] and [`fail_early`] take the code and the reason apart.
 //!   Use them for an error that has no code of its own, such as the `EspError` of a peripheral singleton, with an `anyhow::Error` and a context message as the reason.
 //!
-//! The library never calls these functions.
-//! Every library function returns an error, and only the device's `main` calls them.
+//! Outside [`boot`](crate::boot), the library never calls these functions.
+//! Every other library function returns an error, and the device's `main` decides.
 
 use core::fmt::Debug;
 
