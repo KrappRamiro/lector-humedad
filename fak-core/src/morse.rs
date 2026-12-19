@@ -135,7 +135,7 @@ pub fn play<B: Beeper>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fault::{BootFault, DeviceFault, WifiFault};
+    use crate::fault::{BootFault, DeviceFault, TaskFault, WifiFault};
 
     /// ITU-R M.1677, written by hand from the standard, not taken from `SYMBOLS`.
     const ITU: [(u8, &str); 16] = [
@@ -182,10 +182,11 @@ mod tests {
 
     #[test]
     fn every_low_digit_matches_itu() {
-        // 0x80 to 0x8F: the high digit is always 8, and the low digit runs through all 16.
+        // 0xF0 to 0xFF: the high digit is always F, and the low digit runs through all 16.
+        let high = ITU[0xF].1;
         for (digit, symbol) in ITU {
-            let one = as_text(steps(device(0x80 | digit)).take_while(|s| s.units != REPEAT_GAP));
-            assert_eq!(one, format!("---.. {symbol}"), "digit {digit:X}");
+            let one = as_text(steps(device(0xF0 | digit)).take_while(|s| s.units != REPEAT_GAP));
+            assert_eq!(one, format!("{high} {symbol}"), "digit {digit:X}");
         }
     }
 
@@ -193,18 +194,17 @@ mod tests {
     fn every_high_digit_matches_itu() {
         let first_of =
             |fault: Fault| as_text(steps(fault).take_while(|s| s.units != CHARACTER_GAP || s.on));
-        // Two shared faults check the high digits 0 and 1, and device faults check 8 to F.
+        // The high digits 0, 1, 8 and F come from a boot, a WiFi, a task and a device fault.
         // `every_low_digit_matches_itu` already checks the symbol of every digit.
         let faults = [
             Fault::Boot(BootFault::Nvs),
             Fault::Wifi(WifiFault::Associate),
+            Fault::Task(TaskFault::Sensor),
+            device(0xF0),
         ];
         for fault in faults {
             let high = fault.code() >> 4;
             assert_eq!(first_of(fault), ITU[usize::from(high)].1);
-        }
-        for (digit, symbol) in ITU.iter().skip(8) {
-            assert_eq!(first_of(device(digit << 4)), *symbol, "digit {digit:X}");
         }
     }
 
@@ -240,15 +240,15 @@ mod tests {
 
     #[test]
     fn repeats_three_times() {
-        let text = as_text(steps(device(0xAB)));
-        assert_eq!(text, ".- -... / .- -... / .- -...");
+        let text = as_text(steps(device(0xFA)));
+        assert_eq!(text, "..-. .- / ..-. .- / ..-. .-");
     }
 
     #[test]
     fn total_length() {
-        // "A" .- : 1 + 1 + 3 = 5. "B" -... : 3 + 1 + 1 + 1 + 1 + 1 + 1 = 9.
-        // One repetition: 5 + 3 + 9 = 17. Three of them with two gaps of 7: 51 + 14 = 65.
-        let units: u32 = steps(device(0xAB)).map(|s| u32::from(s.units)).sum();
+        // "F" ..-. : 1 + 1 + 1 + 1 + 3 + 1 + 1 = 9. "A" .- : 1 + 1 + 3 = 5.
+        // One repetition: 9 + 3 + 5 = 17. Three of them with two gaps of 7: 51 + 14 = 65.
+        let units: u32 = steps(device(0xFA)).map(|s| u32::from(s.units)).sum();
         assert_eq!(units, 65);
     }
 
@@ -302,7 +302,7 @@ mod tests {
     fn play_waits_the_whole_sequence() {
         let mut beeper = FakeBeeper::default();
         let mut total = 0;
-        let fault = device(0xAB);
+        let fault = device(0xFA);
         assert_eq!(play(&mut beeper, steps(fault), |ms| total += ms), Ok(()));
         assert_eq!(total, 65 * UNIT_MS);
     }
@@ -314,7 +314,7 @@ mod tests {
             ..FakeBeeper::default()
         };
         let mut waits = 0;
-        let result = play(&mut beeper, steps(device(0xAB)), |_| waits += 1);
+        let result = play(&mut beeper, steps(device(0xFA)), |_| waits += 1);
         assert_eq!(result, Err("broken"));
         // The call that failed is not recorded; the `false` after it is the try to stop the tone.
         assert_eq!(beeper.calls, [true, false]);
@@ -325,7 +325,7 @@ mod tests {
     fn no_beeper_waits_like_a_buzzer() {
         let mut total = 0;
         assert_eq!(
-            play(&mut NoBeeper, steps(device(0xAB)), |ms| total += ms),
+            play(&mut NoBeeper, steps(device(0xFA)), |ms| total += ms),
             Ok(())
         );
         assert_eq!(total, 65 * UNIT_MS);

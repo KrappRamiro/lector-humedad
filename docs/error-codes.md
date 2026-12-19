@@ -61,7 +61,7 @@ A host test checks that this file has one row for every code there.
 | `E-32` | The broker didn't accept the connection within 30 s. | At boot, after the client starts. | That the `fak-supporting` stack runs, that `mqtt_host` is the LAN IP of that machine on the device's network, that the machine's firewall lets port 1883 in, and that `mqtt_password` matches the one given to `just mqtt-user <device-id>`. |
 | `E-33` | A command name is empty or holds `/`, `+` or `#`. | At boot, before the client starts. | `commands` in `network::Config` in `src/main.rs`: a bug. |
 
-## Hardware errors, `E-40` to `E-6F`
+## Hardware errors, `E-40` to `E-7F`
 
 | Code | What it means | When it happens | What to check |
 |---|---|---|---|
@@ -74,17 +74,22 @@ A host test checks that this file has one row for every code there.
 | `E-51` | The passive buzzer's LEDC timer couldn't be configured. Only logged. | At boot, setting up the buzzer, if the device uses `PassiveBuzzer`. | `PASSIVE_FREQUENCY_HZ` in `fak-esp/src/buzzer.rs`, and the serial log. |
 | `E-52` | The passive buzzer's LEDC channel couldn't be configured on its pin. Only logged. | At boot, right after `E-51`'s step. | The buzzer pin in `src/main.rs` (GPIO10), and the serial log. |
 
-## Task errors, `E-70` to `E-7F`
+## Task errors, `E-80` to `E-8F`
 
 These tasks loop forever, so any of these codes is a bug.
 
 | Code | What it means | When it happens | What to check |
 |---|---|---|---|
-| `E-70` | The sensor task ended. | While running. | The serial log, and `MoistureSensor::run` in `fak-esp/src/moisture.rs`. |
-| `E-71` | The display task ended. | While running. | The serial log, and `display_loop` in `fak-esp/src/display.rs`. |
-| `E-72` | The publish task ended. | While running. | The serial log, and `publish_loop` in `fak-esp/src/mqtt.rs`. |
+| `E-80` | The sensor task ended. | While running. | The serial log, and `MoistureSensor::run` in `fak-esp/src/moisture.rs`. |
+| `E-81` | The display task ended. | While running. | The serial log, and `display_loop` in `fak-esp/src/display.rs`. |
+| `E-82` | The publish task ended. | While running. | The serial log, and `publish_loop` in `fak-esp/src/mqtt.rs`. |
 
-## Device errors, `E-80` to `E-FF`
+## Not yet defined, `E-90` to `E-EF`
 
-Each device defines its own codes in this range with `DeviceFault`, and lists them here.
+No failure uses these codes. A shared area that needs more room takes them in whole blocks of 16.
+
+## Device errors, `E-F0` to `E-FF`
+
+Reusable hardware and tasks live in `fak-esp` or `fak-core` and use the shared codes above.
+This range is only for logic that lives in one device's `main.rs`, defined with `DeviceFault`, and listed here.
 `lector-humedad` defines none yet.

@@ -9,9 +9,10 @@
 //! | `E-10` to `E-1F` | [`WifiFault`] |
 //! | `E-20` to `E-2F` | [`SntpFault`] |
 //! | `E-30` to `E-3F` | [`MqttFault`] |
-//! | `E-40` to `E-6F` | [`HardwareFault`]: display `E-40` to `E-47`, ADC `E-48` to `E-4F`, buzzer `E-50` to `E-57` |
-//! | `E-70` to `E-7F` | [`TaskFault`] |
-//! | `E-80` to `E-FF` | [`DeviceFault`], defined by each device |
+//! | `E-40` to `E-7F` | [`HardwareFault`]: display `E-40` to `E-47`, ADC `E-48` to `E-4F`, buzzer `E-50` to `E-57` |
+//! | `E-80` to `E-8F` | [`TaskFault`] |
+//! | `E-90` to `E-EF` | Not yet defined |
+//! | `E-F0` to `E-FF` | [`DeviceFault`], for logic that only one device has |
 //!
 //! `E-00` is reserved for a future error, and no variant uses it.
 //!
@@ -32,11 +33,11 @@ pub enum Fault {
     Sntp(SntpFault),
     /// An MQTT step, `E-30` to `E-3F`.
     Mqtt(MqttFault),
-    /// A shared hardware part, `E-40` to `E-6F`.
+    /// A shared hardware part, `E-40` to `E-7F`.
     Hardware(HardwareFault),
-    /// A task that should run forever ended, `E-70` to `E-7F`.
+    /// A task that should run forever ended, `E-80` to `E-8F`.
     Task(TaskFault),
-    /// A failure that one device defines for its own hardware, `E-80` to `E-FF`.
+    /// A failure in logic that only one device has, `E-F0` to `E-FF`.
     Device(DeviceFault),
 }
 
@@ -222,7 +223,7 @@ impl MqttFault {
     }
 }
 
-/// Shared hardware parts, `E-40` to `E-6F`.
+/// Shared hardware parts, `E-40` to `E-7F`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HardwareFault {
     /// The TM1637 CLK pin, `E-40`.
@@ -275,14 +276,14 @@ impl HardwareFault {
     }
 }
 
-/// Tasks that should run forever and ended, `E-70` to `E-7F`.
+/// Tasks that should run forever and ended, `E-80` to `E-8F`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskFault {
-    /// A sensor task ended, `E-70`.
+    /// A sensor task ended, `E-80`.
     Sensor,
-    /// The display task ended, `E-71`.
+    /// The display task ended, `E-81`.
     Display,
-    /// The publish task ended, `E-72`.
+    /// The publish task ended, `E-82`.
     Publish,
 }
 
@@ -294,14 +295,15 @@ impl TaskFault {
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
-            Self::Sensor => 0x70,
-            Self::Display => 0x71,
-            Self::Publish => 0x72,
+            Self::Sensor => 0x80,
+            Self::Display => 0x81,
+            Self::Publish => 0x82,
         }
     }
 }
 
-/// A code a device defines for its own failures, from `0x80` to `0xFF`.
+/// A code for a failure in logic that only one device has, from `0xF0` to `0xFF`.
+/// Reusable hardware and tasks get a shared code instead.
 /// Its constructor rejects the shared codes, so a device code can't collide with one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceFault(u8);
@@ -309,8 +311,8 @@ pub struct DeviceFault(u8);
 /// Why a [`DeviceFault`] couldn't be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DeviceFaultError {
-    /// The code is outside `0x80..=0xFF`.
-    #[error("device fault code {code:#04X} is outside 0x80 to 0xFF")]
+    /// The code is outside `0xF0..=0xFF`.
+    #[error("device fault code {code:#04X} is outside 0xF0 to 0xFF")]
     OutOfRange {
         /// The rejected code.
         code: u8,
@@ -323,9 +325,9 @@ impl DeviceFault {
     ///
     /// # Errors
     ///
-    /// Returns [`DeviceFaultError::OutOfRange`] if `code` is not in `0x80..=0xFF`.
+    /// Returns [`DeviceFaultError::OutOfRange`] if `code` is not in `0xF0..=0xFF`.
     pub const fn new(code: u8) -> Result<Self, DeviceFaultError> {
-        if code >= 0x80 {
+        if code >= 0xF0 {
             Ok(Self(code))
         } else {
             Err(DeviceFaultError::OutOfRange { code })
@@ -356,9 +358,9 @@ mod tests {
         assert!(all_in(MqttFault::ALL.map(MqttFault::code), 0x30..=0x3F));
         assert!(all_in(
             HardwareFault::ALL.map(HardwareFault::code),
-            0x40..=0x6F
+            0x40..=0x7F
         ));
-        assert!(all_in(TaskFault::ALL.map(TaskFault::code), 0x70..=0x7F));
+        assert!(all_in(TaskFault::ALL.map(TaskFault::code), 0x80..=0x8F));
     }
 
     #[test]
@@ -420,9 +422,9 @@ mod tests {
         assert_eq!(HardwareFault::BuzzerPin.code(), 0x50);
         assert_eq!(HardwareFault::BuzzerTimer.code(), 0x51);
         assert_eq!(HardwareFault::BuzzerChannel.code(), 0x52);
-        assert_eq!(TaskFault::Sensor.code(), 0x70);
-        assert_eq!(TaskFault::Display.code(), 0x71);
-        assert_eq!(TaskFault::Publish.code(), 0x72);
+        assert_eq!(TaskFault::Sensor.code(), 0x80);
+        assert_eq!(TaskFault::Display.code(), 0x81);
+        assert_eq!(TaskFault::Publish.code(), 0x82);
     }
 
     #[test]
@@ -496,7 +498,7 @@ mod tests {
         assert_eq!(Fault::Boot(BootFault::Nvs).to_string(), "E-04");
         assert_eq!(Fault::Wifi(WifiFault::Associate).to_string(), "E-17");
         assert_eq!(Fault::Wifi(WifiFault::LinkLost).to_string(), "E-1B");
-        assert_eq!(Fault::Device(DeviceFault::new(0xAB)?).to_string(), "E-AB");
+        assert_eq!(Fault::Device(DeviceFault::new(0xFB)?).to_string(), "E-FB");
         Ok(())
     }
 
@@ -546,16 +548,16 @@ mod tests {
 
     #[test]
     fn device_fault_accepts_its_range() -> Result<(), DeviceFaultError> {
-        assert!(DeviceFault::new(0x80).is_ok());
+        assert!(DeviceFault::new(0xF0).is_ok());
         assert!(DeviceFault::new(0xFF).is_ok());
-        assert_eq!(Fault::Device(DeviceFault::new(0x80)?).to_string(), "E-80");
+        assert_eq!(Fault::Device(DeviceFault::new(0xF0)?).to_string(), "E-F0");
         Ok(())
     }
 
     #[test]
     fn device_fault_rejects_shared_codes() {
         assert!(matches!(
-            DeviceFault::new(0x7F),
+            DeviceFault::new(0xEF),
             Err(DeviceFaultError::OutOfRange { .. })
         ));
         assert!(matches!(
@@ -563,8 +565,8 @@ mod tests {
             Err(DeviceFaultError::OutOfRange { .. })
         ));
         assert_eq!(
-            DeviceFaultError::OutOfRange { code: 0x7F }.to_string(),
-            "device fault code 0x7F is outside 0x80 to 0xFF"
+            DeviceFaultError::OutOfRange { code: 0xEF }.to_string(),
+            "device fault code 0xEF is outside 0xF0 to 0xFF"
         );
     }
 }

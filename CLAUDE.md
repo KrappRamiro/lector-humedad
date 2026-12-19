@@ -21,7 +21,9 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   A new failure that stops the device gets its own code in its area's free range.
   Each code also has a row in `docs/error-codes.md` (meaning, when, what to check); a host test fails if one is missing.
   Codes are two hex digits (`E-1B`), and each area takes whole blocks of 16.
-  A device's own failures use `DeviceFault`, `E-80` to `E-FF`.
+  Reusable hardware and tasks belong in `fak-esp` or `fak-core` and get shared codes.
+  `DeviceFault`, `E-F0` to `E-FF`, is only for logic that lives in one device's `main.rs`.
+  Hardware takes `E-40` to `E-7F`, tasks `E-80` to `E-8F`, and `E-90` to `E-EF` is not yet defined.
   `E-00` is reserved for a future error.
 - Log targets of moved modules start with `fak_esp::`. `fak_esp::logging::MODULES` lists every module except `fak_esp::moisture`, which the binary opts into through `DEBUG_TARGETS`.
   The binary's own targets are in `DEBUG_TARGETS` in `src/main.rs`.
