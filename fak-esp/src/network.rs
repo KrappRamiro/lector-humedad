@@ -5,7 +5,7 @@
 //! A failure returns a [`SetupError`], and [`SetupError::fault`] gives the code to show before the restart.
 //! The order matters: the device ID comes from the WiFi MAC, and the readings need the synced clock for their timestamps.
 //!
-//! `Network::topics` holds the device ID and builds the topics, so the device never passes the ID around.
+//! `Network::topics` holds the device ID and builds every topic of the device.
 //!
 //! After `setup`, the device runs [`wifi::monitor`] on `Network::wifi` as a task, so a dropped link reconnects.
 //! It also passes `Network::mqtt` to [`mqtt::publish_loop`].
@@ -62,8 +62,8 @@ pub struct Config<'a> {
 /// It holds the WiFi driver, the SNTP client and the MQTT handle.
 /// [`setup`] leaks it, so it can't be dropped and they stay up.
 pub struct Network {
-    /// The MQTT topics of the device.
-    /// They hold the device ID, derived from the WiFi station MAC address.
+    /// Builds the MQTT topics of the device.
+    /// It holds the device ID, derived from the WiFi station MAC address.
     pub topics: Topics,
     /// The WiFi driver, for [`wifi::monitor`].
     pub wifi: EspWifi<'static>,

@@ -442,10 +442,10 @@ fn mqtt_thread(
 /// Returns the topic that failed and why.
 fn subscribe_commands<'t>(
     client: &mut EspMqttClient<'static>,
-    topics: &'t [String],
+    command_topics: &'t [String],
     props: &'static esp_mqtt5_subscribe_property_config_t,
 ) -> Result<(), (&'t str, EspError)> {
-    for topic in topics {
+    for topic in command_topics {
         // SAFETY: `client.handle()` is the live client, and only this thread calls it.
         // `props` is `'static` (leaked once, never mutated): esp-mqtt stores the pointer without copying it and reads it on the next subscribe, so it has to outlive the call.
         // It only reads through it, and clears the pointer after that subscribe, so it is set before every one.
