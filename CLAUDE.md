@@ -15,6 +15,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   `fak-esp` uses anyhow only to log the cause chain before a restart; no public function returns an `anyhow::Error` and no public type holds one.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
+- `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::wifi_monitor`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
 - A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.
 - The device ID never changes, so `fak_core::topics::Topics` owns it and builds every topic (`topics.availability()`, `reading(name)`, `command(name)`), and `parse_command(topic)` reads one back.
   `network::setup` builds it from the MAC and keeps it in `Network::topics`. Build topics through `Topics`; don't format `fak/v1/devices/...` strings by hand.

@@ -995,7 +995,6 @@ name = "lector-humedad"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "embassy-futures",
  "embassy-time",
  "embuild",
  "esp-idf-svc",

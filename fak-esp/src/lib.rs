@@ -9,6 +9,7 @@
 //! - [`sntp`]: syncs the clock with a time server.
 //! - [`mqtt`]: connects to a broker, publishes readings and receives commands.
 //! - [`network`]: brings up WiFi, SNTP and MQTT in order.
+//! - [`tasks`]: runs the device's tasks side by side until one ends.
 //! - [`display`]: the [`Draw`](display::Draw) trait and the display loop.
 //! - `display::tm1637`, `moisture` and `buzzer`: the feature-gated modules, see below.
 //!
@@ -142,4 +143,5 @@ pub mod mqtt;
 pub mod network;
 pub mod restart;
 pub mod sntp;
+pub mod tasks;
 pub mod wifi;

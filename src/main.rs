@@ -3,16 +3,14 @@
 
 mod config;
 
-use embassy_futures::select::select_array;
 use embassy_time::Duration;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
     hal::{peripherals::Peripherals, task::block_on},
     nvs::EspDefaultNvsPartition,
-    wifi::EspWifi,
 };
 use fak_core::{
-    fault::{BootFault, Fault, HasFault, TaskFault},
+    fault::{BootFault, Fault, TaskFault},
     gauge::{Gauge, LatestGauge},
     moisture::Calibration,
     readout::Readout,
@@ -26,9 +24,8 @@ use fak_esp::{
     },
     logging,
     moisture::MoistureSensor,
-    mqtt, network, restart, wifi,
+    mqtt, network, restart, tasks, wifi,
 };
-use std::pin::Pin;
 
 // TODO: This calibration should instead be capable of being modified on runtime via MQTT, and not a const
 const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309, 780) {
@@ -81,31 +78,6 @@ const NETWORK: network::Config<'static> = network::Config {
     // lector-humedad has no commands yet.
     commands: &[],
 };
-
-/// Why a task stopped.
-/// Tasks run forever, so ending is a fault.
-struct TaskExit {
-    fault: Fault,
-    reason: anyhow::Error,
-}
-
-/// The exit of a task that should never end.
-fn ended(fault: TaskFault) -> TaskExit {
-    TaskExit {
-        fault: Fault::Task(fault),
-        reason: anyhow::anyhow!("a task that runs forever ended"),
-    }
-}
-
-/// Runs the WiFi monitor.
-/// It ends only when the link stays down too long, and `main` then restarts the device.
-async fn wifi_task(wifi: &mut EspWifi<'static>) -> TaskExit {
-    let Err(e) = wifi::monitor(wifi).await;
-    TaskExit {
-        fault: e.fault(),
-        reason: e.into(),
-    }
-}
 
 fn main() {
     // It is necessary to call this function once. Otherwise, some patches to the runtime
@@ -200,27 +172,21 @@ fn main() {
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
     // Each task's exit carries its own code.
-    let exit = {
-        let tasks: [Pin<Box<dyn Future<Output = TaskExit> + '_>>; 4] = [
-            Box::pin(async {
-                moisture_sensor.run(&moisture_gauge).await;
-                ended(TaskFault::Sensor)
-            }),
-            Box::pin(async {
-                display::display_loop(&moisture_gauge, &mut screen).await;
-                ended(TaskFault::Display)
-            }),
-            Box::pin(async {
-                mqtt::publish_loop(&gauges, &network.mqtt, PUBLISH_INTERVAL).await;
-                ended(TaskFault::Publish)
-            }),
-            Box::pin(wifi_task(&mut network.wifi)),
-        ];
-        block_on(select_array(tasks)).0
-    };
+    let exit = tasks::run_until_exit([
+        tasks::forever(TaskFault::Sensor, moisture_sensor.run(&moisture_gauge)),
+        tasks::forever(
+            TaskFault::Display,
+            display::display_loop(&moisture_gauge, &mut screen),
+        ),
+        tasks::forever(
+            TaskFault::Publish,
+            mqtt::publish_loop(&gauges, &network.mqtt, PUBLISH_INTERVAL),
+        ),
+        tasks::wifi_monitor(&mut network.wifi),
+    ]);
 
     // Normally, the code just loops, and nothing reaches beyond here.
     // --- //
-    // The tasks were dropped at the end of the block above, so `screen` is free again.
-    restart::fail(&mut screen, &mut buzzer, exit.fault, &exit.reason);
+    // `run_until_exit` dropped the tasks, so `screen` is free again.
+    restart::fail_on(&mut screen, &mut buzzer, exit);
 }
