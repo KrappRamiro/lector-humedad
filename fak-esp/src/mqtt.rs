@@ -28,7 +28,7 @@ use esp_idf_svc::sys::{
     EspError, esp, esp_mqtt5_client_set_publish_property, esp_mqtt5_client_set_subscribe_property,
     esp_mqtt5_publish_property_config_t, esp_mqtt5_subscribe_property_config_t,
 };
-use fak_core::fault::{Fault, MqttFault};
+use fak_core::fault::{Fault, HasFault, MqttFault};
 use fak_core::gauge::Gauge;
 use fak_core::payload;
 use fak_core::topics::{Topics, is_command_name};
@@ -70,10 +70,9 @@ pub enum MqttError {
     },
 }
 
-impl MqttError {
+impl HasFault for MqttError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         Fault::Mqtt(match self {
             Self::Client(_) => MqttFault::Client,
             Self::Thread(_) => MqttFault::Thread,

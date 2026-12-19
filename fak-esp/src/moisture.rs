@@ -20,7 +20,7 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use fak_core::{
-    fault::{Fault, HardwareFault},
+    fault::{Fault, HardwareFault, HasFault},
     gauge::{LatestGauge, Reading, Value},
     moisture::Calibration,
 };
@@ -35,10 +35,9 @@ pub enum MoistureError {
     Channel(#[source] EspError),
 }
 
-impl MoistureError {
+impl HasFault for MoistureError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         Fault::Hardware(match self {
             Self::Channel(_) => HardwareFault::MoistureChannel,
         })

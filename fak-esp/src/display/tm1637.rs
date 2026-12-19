@@ -8,7 +8,7 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use fak_core::{
-    fault::{Fault, HardwareFault},
+    fault::{Fault, HardwareFault, HasFault},
     readout::{FOUR_DIGITS, NumericScreen, Readout},
 };
 use thiserror::Error;
@@ -40,12 +40,11 @@ pub enum DisplayError {
     Init(tm1637_embedded_hal::Error<GpioError>),
 }
 
-impl DisplayError {
+impl HasFault for DisplayError {
     /// The code of this failure.
     /// None of them reaches the display, because the display is what failed.
     /// The buzzer sounds it, if the device set one up before the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         Fault::Hardware(match self {
             Self::ClkPin(_) => HardwareFault::DisplayClkPin,
             Self::DioPin(_) => HardwareFault::DisplayDioPin,

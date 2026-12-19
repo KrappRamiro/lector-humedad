@@ -11,7 +11,7 @@ use esp_idf_svc::{
     sntp::{EspSntp, SntpConf, SyncStatus},
     sys::EspError,
 };
-use fak_core::fault::{Fault, SntpFault};
+use fak_core::fault::{Fault, HasFault, SntpFault};
 use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 use thiserror::Error;
 
@@ -32,10 +32,9 @@ pub enum SntpError {
     Clock(#[source] SystemTimeError),
 }
 
-impl SntpError {
+impl HasFault for SntpError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         Fault::Sntp(match self {
             Self::Start(_) => SntpFault::Start,
             Self::Timeout { .. } => SntpFault::Timeout,

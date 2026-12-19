@@ -19,7 +19,7 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use fak_core::{
-    fault::{Fault, HardwareFault},
+    fault::{Fault, HardwareFault, HasFault},
     morse::Beeper,
 };
 use thiserror::Error;
@@ -43,10 +43,9 @@ pub enum BuzzerError {
     Channel(#[source] EspError),
 }
 
-impl BuzzerError {
+impl HasFault for BuzzerError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         Fault::Hardware(match self {
             Self::Pin(_) => HardwareFault::BuzzerPin,
             Self::Timer(_) => HardwareFault::BuzzerTimer,

@@ -26,7 +26,7 @@ use esp_idf_svc::{
     wifi::{EspWifi, WifiDeviceId},
 };
 use fak_core::{
-    fault::{Fault, WifiFault},
+    fault::{Fault, HasFault, WifiFault},
     topics::{DeviceId, Topics},
 };
 use thiserror::Error;
@@ -90,10 +90,9 @@ pub enum SetupError {
     Mqtt(#[source] MqttError),
 }
 
-impl SetupError {
+impl HasFault for SetupError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         match self {
             Self::Wifi(e) => e.fault(),
             Self::Mac(_) => Fault::Wifi(WifiFault::Mac),

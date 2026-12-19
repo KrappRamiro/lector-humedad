@@ -15,9 +15,9 @@
 //! A sensor stores its readings in a [`fak_core::gauge::LatestGauge`], which the display loop and [`mqtt::publish_loop`] read.
 //!
 //! The library never restarts the device.
-//! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail`].
+//! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail_on`].
 //!
-//! Every public error has a `fault()` method that returns a [`fak_core::fault::Fault`].
+//! Every public error implements [`fak_core::fault::HasFault`], whose `fault()` returns a [`fak_core::fault::Fault`].
 //! That is the `E-` code, two hex digits like `E-1B`, that the device shows on its display.
 //! The codes are listed in `fak-core/src/fault.rs`.
 //!
@@ -39,7 +39,6 @@
 //! # Example
 //!
 //! The boot sequence of a device, shortened from the `main` of `lector-humedad`.
-//! A real device passes `anyhow::Error`s as the reason, whose `Debug` prints the whole cause chain.
 //!
 //! ```no_run
 //! # use esp_idf_svc::{
@@ -77,32 +76,41 @@
 //!     logging::install();
 //!
 //!     let peripherals = Peripherals::take()
-//!         .unwrap_or_else(|e| restart::fail_early(Fault::Boot(BootFault::Peripherals), &e));
+//!         .unwrap_or_else(|e| {
+//!             restart::fail_early(Fault::Boot(BootFault::Peripherals), &anyhow::Error::new(e).context("taking the peripherals"))
+//!         });
 //!     // The buzzer goes before the display, so a display failure still sounds its code.
 //!     let mut buzzer = PassiveBuzzer::new(
 //!         peripherals.ledc.timer0,
 //!         peripherals.ledc.channel0,
 //!         peripherals.pins.gpio10,
 //!     )
-//!     .unwrap_or_else(|e| restart::fail_early(e.fault(), &e));
+//!     .unwrap_or_else(|e| restart::fail_early_on(e));
 //!     let mut screen = block_on(Tm1637Screen::new(
 //!         peripherals.pins.gpio5,
 //!         peripherals.pins.gpio6,
 //!         Brightness::L5,
 //!     ))
-//!     .unwrap_or_else(|e| restart::fail_sounding(&mut buzzer, e.fault(), &e));
+//!     .unwrap_or_else(|e| restart::fail_sounding_on(&mut buzzer, e));
 //!     display::show_blocking(&mut screen, Readout::NoReading);
 //!
 //!     // The display is up, so from here on every failure shows and sounds its code before the restart.
+//!     // An `EspError` has no code of its own, so the device passes one, and a context message for the log.
 //!     let sysloop = EspSystemEventLoop::take()
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::EventLoop), &e));
+//!         .unwrap_or_else(|e| {
+//!             let reason = anyhow::Error::new(e).context("taking the system event loop");
+//!             restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::EventLoop), &reason)
+//!         });
 //!     let nvs = EspDefaultNvsPartition::take()
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::Nvs), &e));
+//!         .unwrap_or_else(|e| {
+//!             let reason = anyhow::Error::new(e).context("taking the default NVS partition");
+//!             restart::fail(&mut screen, &mut buzzer, Fault::Boot(BootFault::Nvs), &reason)
+//!         });
 //!     // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up for as long as the device runs.
 //!     let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e.fault(), &e));
+//!         .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
 //!     let _adc1 = adc::adc1(peripherals.adc1)
-//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e.fault(), &e));
+//!         .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
 //!
 //!     // A sensor task stores its readings here; see `moisture::MoistureSensor::run`.
 //!     let gauge = LatestGauge::new("moisture-01");

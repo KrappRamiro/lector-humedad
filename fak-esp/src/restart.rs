@@ -4,6 +4,13 @@
 //! [`fail`] also shows the code on the display first.
 //! A device without a buzzer passes [`NoBeeper`], and the same time passes in silence.
 //!
+//! Each function comes in two forms:
+//!
+//! - [`fail_on`], [`fail_sounding_on`] and [`fail_early_on`] take an error that implements [`HasFault`], as every public error of this crate does.
+//!   They read the code from the error and log it with its cause chain, as the `Debug` of an `anyhow::Error`.
+//! - [`fail`], [`fail_sounding`] and [`fail_early`] take the code and the reason apart.
+//!   Use them for an error that has no code of its own, such as the `EspError` of a peripheral singleton, with an `anyhow::Error` and a context message as the reason.
+//!
 //! The library never calls these functions.
 //! Every library function returns an error, and only the device's `main` calls them.
 
@@ -11,7 +18,7 @@ use core::fmt::Debug;
 
 use esp_idf_svc::hal::delay::FreeRtos;
 use fak_core::{
-    fault::Fault,
+    fault::{Fault, HasFault},
     morse::{self, Beeper, NoBeeper},
     readout::Readout,
 };
@@ -25,7 +32,8 @@ pub const MIN_PAUSE_MS: u32 = 10_000;
 
 /// For a failure before the buzzer and the display are up: logs the code and `reason`, waits, then restarts.
 ///
-/// Pass an `anyhow::Error` as `reason`: its `Debug` prints the whole cause chain.
+/// `reason` is logged with `{:?}`.
+/// Pass an `anyhow::Error`, whose `Debug` prints the whole cause chain.
 pub fn fail_early(fault: Fault, reason: &dyn Debug) -> ! {
     fail_sounding(&mut NoBeeper, fault, reason)
 }
@@ -57,4 +65,29 @@ pub fn fail(
 ) -> ! {
     display::show_blocking(screen, Readout::Fault(fault));
     fail_sounding(buzzer, fault, reason)
+}
+
+/// [`fail_early`] for an error that carries its own code.
+pub fn fail_early_on(error: impl HasFault + Into<anyhow::Error>) -> ! {
+    let fault = error.fault();
+    let reason: anyhow::Error = error.into();
+    fail_early(fault, &reason)
+}
+
+/// [`fail_sounding`] for an error that carries its own code.
+pub fn fail_sounding_on(buzzer: &mut impl Beeper, error: impl HasFault + Into<anyhow::Error>) -> ! {
+    let fault = error.fault();
+    let reason: anyhow::Error = error.into();
+    fail_sounding(buzzer, fault, &reason)
+}
+
+/// [`fail`] for an error that carries its own code.
+pub fn fail_on(
+    screen: &mut impl Draw,
+    buzzer: &mut impl Beeper,
+    error: impl HasFault + Into<anyhow::Error>,
+) -> ! {
+    let fault = error.fault();
+    let reason: anyhow::Error = error.into();
+    fail(screen, buzzer, fault, &reason)
 }

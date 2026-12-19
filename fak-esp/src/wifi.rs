@@ -16,7 +16,7 @@ use esp_idf_svc::{
     sys::{EspError, esp, esp_wifi_set_max_tx_power},
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
-use fak_core::fault::{Fault, WifiFault};
+use fak_core::fault::{Fault, HasFault, WifiFault};
 use fak_core::wifi_link::{Action, DOWN_LIMIT, WifiLinkMonitor};
 use std::convert::Infallible;
 use thiserror::Error;
@@ -97,10 +97,9 @@ pub enum WifiError {
     },
 }
 
-impl WifiError {
+impl HasFault for WifiError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         Fault::Wifi(match self {
             Self::CreateDriver(_) => WifiFault::CreateDriver,
             Self::WrapDriver(_) => WifiFault::WrapDriver,

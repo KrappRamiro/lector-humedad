@@ -63,6 +63,31 @@ impl fmt::Display for Fault {
     }
 }
 
+/// An error that knows the code it shows on the display.
+///
+/// Every public error of `fak-esp` implements it.
+/// The restart functions in `fak-esp` take such an error and read its code from it.
+///
+/// ```
+/// use fak_core::fault::{Fault, HasFault, TaskFault};
+///
+/// #[derive(Debug, thiserror::Error)]
+/// #[error("the sensor task ended")]
+/// struct SensorEnded;
+///
+/// impl HasFault for SensorEnded {
+///     fn fault(&self) -> Fault {
+///         Fault::Task(TaskFault::Sensor)
+///     }
+/// }
+///
+/// assert_eq!(SensorEnded.fault().to_string(), "E-80");
+/// ```
+pub trait HasFault {
+    /// The code this failure shows on the display.
+    fn fault(&self) -> Fault;
+}
+
 /// Boot steps that run before the network, `E-01` to `E-0F`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootFault {

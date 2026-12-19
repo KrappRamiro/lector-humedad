@@ -10,6 +10,9 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Reusable firmware code is in the `fak-esp` crate, and pure logic with host tests is in `fak-core`.
 - `fak-esp` features: `tm1637` (display driver), `moisture` (sensor) and `buzzer` (active or passive buzzer).
   The library never restarts the device; `main.rs` decides, with `restart::fail` (shows the code, sounds it in Morse, then restarts), `restart::fail_sounding` (buzzer up, display not yet) or `restart::fail_early` (before the buzzer is up).
+  Each has an `_on` form (`restart::fail_on`) that takes an error implementing `fak_core::fault::HasFault`, which every public `fak-esp` error does.
+  The plain forms take the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
+  `fak-esp` uses anyhow only to log the cause chain before a restart; no public function returns an `anyhow::Error` and no public type holds one.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.

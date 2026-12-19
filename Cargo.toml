@@ -23,6 +23,7 @@ repository = "https://github.com/KrappRamiro/lector-humedad"
 publish = false  # device firmware, not published to crates.io
 
 [workspace.dependencies]
+anyhow = "1.0"
 embassy-futures = "0.1.2"
 embassy-sync = "0.8.0"
 embassy-time = "0.5"
@@ -50,7 +51,7 @@ harness = false  # do not use the built-in cargo test harness -> resolve rust-an
 name = "lector-humedad"
 
 [dependencies]
-anyhow = "1.0"
+anyhow.workspace = true
 embassy-futures.workspace = true
 # Remove `generic-queue-8` if you plan to use `embassy-time` WITH `embassy-executor`
 embassy-time = {

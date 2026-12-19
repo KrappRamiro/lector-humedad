@@ -692,6 +692,7 @@ dependencies = [
 name = "fak-esp"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",

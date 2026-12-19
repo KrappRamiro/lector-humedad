@@ -7,7 +7,7 @@ use esp_idf_svc::{
     hal::adc::{ADC1, ADCU1, oneshot::AdcDriver},
     sys::EspError,
 };
-use fak_core::fault::{Fault, HardwareFault};
+use fak_core::fault::{Fault, HardwareFault, HasFault};
 
 /// Why the ADC1 driver couldn't be created.
 #[derive(Debug, thiserror::Error)]
@@ -18,10 +18,9 @@ pub enum AdcError {
     Driver(#[source] EspError),
 }
 
-impl AdcError {
+impl HasFault for AdcError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         Fault::Hardware(match self {
             Self::Driver(_) => HardwareFault::Adc1,
         })

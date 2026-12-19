@@ -12,7 +12,7 @@ use esp_idf_svc::{
     wifi::EspWifi,
 };
 use fak_core::{
-    fault::{BootFault, Fault, TaskFault},
+    fault::{BootFault, Fault, HasFault, TaskFault},
     gauge::{Gauge, LatestGauge},
     moisture::Calibration,
     readout::Readout,
@@ -133,8 +133,7 @@ fn main() {
         peripherals.pins.gpio10,
     );
     // let buzzer = fak_esp::buzzer::ActiveBuzzer::new(peripherals.pins.gpio10);
-    let mut buzzer =
-        buzzer.unwrap_or_else(|e| restart::fail_early(e.fault(), &anyhow::Error::from(e)));
+    let mut buzzer = buzzer.unwrap_or_else(|e| restart::fail_early_on(e));
 
     // Set up the display as early as possible, so later failures can show their code.
     let mut screen = block_on(Tm1637Screen::new(
@@ -142,14 +141,14 @@ fn main() {
         peripherals.pins.gpio6,
         Brightness::L5,
     ))
-    .unwrap_or_else(|e| restart::fail_sounding(&mut buzzer, e.fault(), &anyhow::Error::from(e)));
+    .unwrap_or_else(|e| restart::fail_sounding_on(&mut buzzer, e));
     display::show_blocking(&mut screen, Readout::NoReading);
 
     // From here on, every failure shows its code and sounds it.
     if let Err(e) =
         logging::set_debug_targets(logging::MODULES.iter().chain(DEBUG_TARGETS).copied())
     {
-        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e));
+        restart::fail_on(&mut screen, &mut buzzer, e);
     }
 
     log::info!("Welcome to lector humedad!");
@@ -173,14 +172,11 @@ fn main() {
             &anyhow::Error::new(e).context("taking the default NVS partition"),
         )
     });
-    let network =
-        network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs)).unwrap_or_else(|e| {
-            restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
-        });
+    let network = network::setup(&NETWORK, peripherals.modem, sysloop, Some(nvs))
+        .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
 
-    let adc1 = adc::adc1(peripherals.adc1).unwrap_or_else(|e| {
-        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
-    });
+    let adc1 = adc::adc1(peripherals.adc1)
+        .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
 
     // When choosing pins, remember:
     // - GPIO 0-4   --> ADC pins
@@ -199,9 +195,7 @@ fn main() {
         &adc1,
         Duration::from_millis(100),
     )
-    .unwrap_or_else(|e| {
-        restart::fail(&mut screen, &mut buzzer, e.fault(), &anyhow::Error::from(e))
-    });
+    .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
     let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.

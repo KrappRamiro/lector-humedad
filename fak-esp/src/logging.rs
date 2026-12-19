@@ -6,7 +6,7 @@
 
 use esp_idf_svc::log::EspIdfLogFilter;
 use esp_idf_svc::sys::EspError;
-use fak_core::fault::{BootFault, Fault};
+use fak_core::fault::{BootFault, Fault, HasFault};
 use log::LevelFilter;
 use thiserror::Error;
 
@@ -42,10 +42,9 @@ pub enum LoggingError {
     },
 }
 
-impl LoggingError {
+impl HasFault for LoggingError {
     /// The code this failure shows on the display.
-    #[must_use]
-    pub fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault {
         match self {
             Self::SetLevel { .. } => Fault::Boot(BootFault::LogLevels),
         }
