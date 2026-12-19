@@ -1,29 +1,28 @@
 //! The device ID and the MQTT topics built from it.
 //!
 //! Every topic starts with `fak/v1/devices/{device_id}/`.
-//! Build the [`DeviceId`] once from the WiFi MAC, then pass it to the topic functions.
+//! Build the [`DeviceId`] once from the WiFi MAC, wrap it in a [`Topics`], and ask that for each topic.
+//! The ID never changes while the device runs, so no topic function takes it as a parameter.
 //!
 //! ```
-//! use fak_core::topics::{
-//!     DeviceId, availability_topic, command_name, command_topic, reading_topic,
-//! };
+//! use fak_core::topics::{DeviceId, Topics};
 //!
-//! let id = DeviceId::from_mac([0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6]);
-//! assert_eq!(id.as_str(), "a1b2c3d4e5f6");
+//! let topics = Topics::new(DeviceId::from_mac([0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6]));
+//! assert_eq!(topics.device_id().as_str(), "a1b2c3d4e5f6");
 //!
 //! assert_eq!(
-//!     availability_topic(&id),
+//!     topics.availability(),
 //!     "fak/v1/devices/a1b2c3d4e5f6/meta/availability"
 //! );
 //! assert_eq!(
-//!     reading_topic(&id, "moisture-01"),
+//!     topics.reading("moisture-01"),
 //!     "fak/v1/devices/a1b2c3d4e5f6/readings/moisture-01"
 //! );
 //!
-//! // `command_name` is the reverse of `command_topic`, and it ignores other devices.
-//! let topic = command_topic(&id, "calibrate");
-//! assert_eq!(command_name(&id, &topic), Some("calibrate"));
-//! assert_eq!(command_name(&id, "fak/v1/devices/other/commands/calibrate"), None);
+//! // `command_name` is the reverse of `command`, and it ignores other devices.
+//! let topic = topics.command("calibrate");
+//! assert_eq!(topics.command_name(&topic), Some("calibrate"));
+//! assert_eq!(topics.command_name("fak/v1/devices/other/commands/calibrate"), None);
 //! ```
 
 use core::fmt::Display;
@@ -59,22 +58,55 @@ impl Display for DeviceId {
     }
 }
 
-/// Topic where the device publishes `online` and its Last Will publishes `offline`
-#[must_use]
-pub fn availability_topic(device_id: &DeviceId) -> String {
-    format!("fak/v1/devices/{device_id}/meta/availability")
+/// The MQTT topics of one device.
+/// It owns the [`DeviceId`], so each method needs only what changes from one call to the next.
+/// Clone it where a closure or a thread needs its own copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Topics {
+    device_id: DeviceId,
 }
 
-/// Topic for one gauge's readings. `name` is the gauge's [`Gauge::name`](crate::gauge::Gauge::name)
-#[must_use]
-pub fn reading_topic(device_id: &DeviceId, name: &str) -> String {
-    format!("fak/v1/devices/{device_id}/readings/{name}")
-}
+impl Topics {
+    /// Wraps the device ID.
+    #[must_use]
+    pub const fn new(device_id: DeviceId) -> Self {
+        Self { device_id }
+    }
 
-/// Topic of one command sent to the device, `fak/v1/devices/{device_id}/commands/{name}`.
-#[must_use]
-pub fn command_topic(device_id: &DeviceId, name: &str) -> String {
-    format!("fak/v1/devices/{device_id}/commands/{name}")
+    /// The device ID, for the places that need it as a plain string, such as the MQTT client ID.
+    #[must_use]
+    pub const fn device_id(&self) -> &DeviceId {
+        &self.device_id
+    }
+
+    /// Topic where the device publishes `online` and its Last Will publishes `offline`
+    #[must_use]
+    pub fn availability(&self) -> String {
+        format!("fak/v1/devices/{}/meta/availability", self.device_id)
+    }
+
+    /// Topic for one gauge's readings. `name` is the gauge's [`Gauge::name`](crate::gauge::Gauge::name)
+    #[must_use]
+    pub fn reading(&self, name: &str) -> String {
+        format!("fak/v1/devices/{}/readings/{name}", self.device_id)
+    }
+
+    /// Topic of one command sent to the device, `fak/v1/devices/{device_id}/commands/{name}`.
+    #[must_use]
+    pub fn command(&self, name: &str) -> String {
+        format!("fak/v1/devices/{}/commands/{name}", self.device_id)
+    }
+
+    /// The `{name}` segment of `topic` when it is a command topic of this device, else `None`.
+    /// An empty name, or a name that holds another `/`, is not a command.
+    #[must_use]
+    pub fn command_name<'t>(&self, topic: &'t str) -> Option<&'t str> {
+        let name = topic
+            .strip_prefix("fak/v1/devices/")?
+            .strip_prefix(self.device_id.as_str())?
+            .strip_prefix("/commands/")?;
+        is_command_name(name).then_some(name)
+    }
 }
 
 /// Whether `name` can be a command name: not empty, and without `/`, `+` or `#`.
@@ -82,17 +114,6 @@ pub fn command_topic(device_id: &DeviceId, name: &str) -> String {
 #[must_use]
 pub fn is_command_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '+', '#'])
-}
-
-/// The `{name}` segment of `topic` when it is a command topic of this device, else `None`.
-/// An empty name, or a name that holds another `/`, is not a command.
-#[must_use]
-pub fn command_name<'t>(device_id: &DeviceId, topic: &'t str) -> Option<&'t str> {
-    let name = topic
-        .strip_prefix("fak/v1/devices/")?
-        .strip_prefix(device_id.as_str())?
-        .strip_prefix("/commands/")?;
-    is_command_name(name).then_some(name)
 }
 
 #[cfg(test)]
@@ -104,6 +125,10 @@ mod tests {
     //   │└── 2  : minimum width of 2 characters
     //   └─── 0  : pad with leading zeros, not spaces
     const FIXTURE_MAC: [u8; 6] = [0xa0, 0xb7, 0x65, 0x3f, 0x1c, 0x22];
+
+    fn fixture_topics() -> Topics {
+        Topics::new(DeviceId::from_mac(FIXTURE_MAC))
+    }
 
     #[test]
     fn device_id_is_lowercase_hex_without_separators() {
@@ -124,49 +149,52 @@ mod tests {
     }
 
     #[test]
+    fn topics_expose_their_device_id() {
+        let topics = fixture_topics();
+        assert_eq!(topics.device_id().as_str(), "a0b7653f1c22");
+    }
+
+    #[test]
     fn availability_topic_layout() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
         assert_eq!(
-            availability_topic(&id),
+            fixture_topics().availability(),
             "fak/v1/devices/a0b7653f1c22/meta/availability"
         );
     }
 
     #[test]
     fn reading_topic_layout() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
         assert_eq!(
-            reading_topic(&id, "moisture-01"),
+            fixture_topics().reading("moisture-01"),
             "fak/v1/devices/a0b7653f1c22/readings/moisture-01"
         );
     }
 
     #[test]
     fn command_topic_layout() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
         assert_eq!(
-            command_topic(&id, "ping"),
+            fixture_topics().command("ping"),
             "fak/v1/devices/a0b7653f1c22/commands/ping"
         );
     }
 
     #[test]
     fn command_name_round_trip() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
-        assert_eq!(command_name(&id, &command_topic(&id, "ping")), Some("ping"));
+        let topics = fixture_topics();
+        assert_eq!(topics.command_name(&topics.command("ping")), Some("ping"));
     }
 
     #[test]
     fn command_name_of_another_device_is_none() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
-        let other = DeviceId::from_mac([0, 0, 0, 0, 0, 1]);
-        assert_eq!(command_name(&id, &command_topic(&other, "ping")), None);
+        let topics = fixture_topics();
+        let other = Topics::new(DeviceId::from_mac([0, 0, 0, 0, 0, 1]));
+        assert_eq!(topics.command_name(&other.command("ping")), None);
     }
 
     #[test]
     fn command_name_of_a_readings_topic_is_none() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
-        assert_eq!(command_name(&id, &reading_topic(&id, "moisture-01")), None);
+        let topics = fixture_topics();
+        assert_eq!(topics.command_name(&topics.reading("moisture-01")), None);
     }
 
     #[test]
@@ -184,13 +212,13 @@ mod tests {
 
     #[test]
     fn command_name_empty_is_none() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
-        assert_eq!(command_name(&id, &command_topic(&id, "")), None);
+        let topics = fixture_topics();
+        assert_eq!(topics.command_name(&topics.command("")), None);
     }
 
     #[test]
     fn command_name_with_extra_segment_is_none() {
-        let id = DeviceId::from_mac(FIXTURE_MAC);
-        assert_eq!(command_name(&id, &command_topic(&id, "ping/extra")), None);
+        let topics = fixture_topics();
+        assert_eq!(topics.command_name(&topics.command("ping/extra")), None);
     }
 }

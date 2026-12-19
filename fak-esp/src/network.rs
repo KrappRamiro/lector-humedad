@@ -5,6 +5,8 @@
 //! A failure returns a [`SetupError`], and [`SetupError::fault`] gives the code to show before the restart.
 //! The order matters: the device ID comes from the WiFi MAC, and the readings need the synced clock for their timestamps.
 //!
+//! `Network::topics` holds the device ID and builds the topics, so the device never passes the ID around.
+//!
 //! After `setup`, the device runs [`wifi::monitor`] on `Network::wifi` as a task, so a dropped link reconnects.
 //! It also passes `Network::mqtt` to [`mqtt::publish_loop`].
 //! If `Config::commands` is not empty, it reads them with [`MqttHandle::receive_command`] in a task of its own.
@@ -25,7 +27,7 @@ use esp_idf_svc::{
 };
 use fak_core::{
     fault::{Fault, WifiFault},
-    topics::DeviceId,
+    topics::{DeviceId, Topics},
 };
 use thiserror::Error;
 
@@ -60,9 +62,9 @@ pub struct Config<'a> {
 /// It holds the WiFi driver, the SNTP client and the MQTT handle.
 /// [`setup`] leaks it, so it can't be dropped and they stay up.
 pub struct Network {
-    /// The device ID, derived from the WiFi station MAC address.
-    /// Every MQTT topic of the device contains it.
-    pub device_id: DeviceId,
+    /// The MQTT topics of the device.
+    /// They hold the device ID, derived from the WiFi station MAC address.
+    pub topics: Topics,
     /// The WiFi driver, for [`wifi::monitor`].
     pub wifi: EspWifi<'static>,
     /// The MQTT client handle, for publishing.
@@ -120,18 +122,18 @@ pub fn setup(
     let wifi = wifi::connect(config.wifi, modem, sysloop, nvs, config.wifi_max_tx_power)
         .map_err(SetupError::Wifi)?;
     let mac = wifi.get_mac(WifiDeviceId::Sta).map_err(SetupError::Mac)?;
-    let device_id = DeviceId::from_mac(mac);
-    log::info!("device id: {device_id}");
+    let topics = Topics::new(DeviceId::from_mac(mac));
+    log::info!("device id: {}", topics.device_id());
 
     let sntp = sntp::sync(config.sntp_server, SNTP_SYNC_TIMEOUT).map_err(SetupError::Sntp)?;
 
-    let mqtt = mqtt::start(&device_id, config.broker, config.commands).map_err(SetupError::Mqtt)?;
+    let mqtt = mqtt::start(&topics, config.broker, config.commands).map_err(SetupError::Mqtt)?;
     mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
         .map_err(SetupError::Mqtt)?;
 
     // Leaked on purpose: dropping it would stop WiFi, SNTP and MQTT.
     Ok(Box::leak(Box::new(Network {
-        device_id,
+        topics,
         wifi,
         mqtt,
         _sntp: sntp,

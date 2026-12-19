@@ -13,6 +13,8 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.
+- The device ID never changes, so `fak_core::topics::Topics` owns it and builds every topic (`topics.availability()`, `reading(name)`, `command(name)`).
+  `network::setup` builds it from the MAC and keeps it in `Network::topics`. Don't pass a `DeviceId` to topic functions.
 - MQTT commands arrive on `fak/v1/devices/{device_id}/commands/{name}`.
   A device lists the names it accepts in `network::Config::commands` and reads them with `MqttHandle::receive_command`.
 - Future devices go in this workspace, one binary crate each.
