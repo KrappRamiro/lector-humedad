@@ -14,7 +14,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Elsewhere `main.rs` decides, with `restart::fail` (shows the code, sounds it in Morse, then restarts), `restart::fail_sounding` (buzzer up, display not yet) or `restart::fail_early` (before the buzzer is up).
   Each has an `_on` form (`restart::fail_on`) that takes an error implementing `fak_core::fault::HasFault`, which every public `fak-esp` error does.
   The plain forms take the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
-  `fak-esp` uses anyhow only to log the cause chain before a restart; no public function returns an `anyhow::Error` and no public type holds one.
+  `fak-esp` uses anyhow only to carry the reason of a restart; public functions return typed `thiserror` errors, and only `tasks::TaskExit` converts into an `anyhow::Error`.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::wifi_monitor`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.

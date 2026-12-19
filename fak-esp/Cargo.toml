@@ -16,8 +16,8 @@ publish.workspace = true
 remote_component = { name = "espressif/mqtt", version = "1.1.0" }
 
 [dependencies]
-# Only `restart` uses it, to log the cause chain of an error before the restart.
-# No public function returns an `anyhow::Error`: every error stays a typed `thiserror` enum.
+# Used only to carry the reason of a restart, so the log prints its cause chain (`restart`, `boot`, `tasks`).
+# Public functions still return typed `thiserror` errors; only `tasks::TaskExit` converts into an `anyhow::Error`.
 anyhow.workspace = true
 embassy-futures.workspace = true
 embassy-sync.workspace = true
