@@ -166,8 +166,9 @@ asking.
 - A library's `cargo::rustc-link-arg` doesn't reach the binary. Fix: the
   binary keeps `esp-idf-svc` as a direct dependency and its
   `embuild::espidf::sysenv::output()` call in `build.rs`.
-- The gate never compiles the `no_run` example in `fak-esp/src/lib.rs`: clippy skips doctests and `cargo test-core` covers only fak-core.
+- The gate never compiles the `fak-esp` doctests (`no_run`): clippy skips doctests and `cargo test-core` covers only fak-core.
   After a change to a public `fak-esp` signature, run `cargo test --doc -p fak-esp --all-features`, which compiles it for the ESP target.
+  Every `fak-esp` doctest must be `no_run`: a plain one fails to link (`Cannot locate argument '--ldproxy-linker <linker>'`), because rustdoc links it for the ESP target without the binary's linker setup.
 - The gate doesn't build the docs, so a broken intra-doc link survives it.
   A doc link to a feature-gated module (`moisture`, `buzzer`) or to a private item warns only in some builds.
   After editing `fak-esp` docs, run `RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps` with `--all-features` and with `--no-default-features`.

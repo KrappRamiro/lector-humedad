@@ -8,4 +8,5 @@ pub mod morse;
 pub mod payload;
 pub mod readout;
 pub mod topics;
+pub mod tx_power;
 pub mod wifi_link;

@@ -332,14 +332,46 @@ pub fn start(
     Ok(MqttHandle { shared })
 }
 
+/// How often [`publish_loop`] publishes, never zero.
+///
+/// A zero interval makes the ticker fire on every poll and floods the readings queue.
+/// [`PublishInterval::new`] is a `const fn`, so a zero interval in a `const` fails the build.
+///
+/// ```no_run
+/// use embassy_time::Duration;
+/// use fak_esp::mqtt::PublishInterval;
+///
+/// const EVERY_MINUTE: PublishInterval = match PublishInterval::new(Duration::from_secs(60)) {
+///     Some(interval) => interval,
+///     None => panic!("the publish interval must be above zero"),
+/// };
+/// assert_eq!(EVERY_MINUTE.duration(), Duration::from_secs(60));
+/// assert!(PublishInterval::new(Duration::from_secs(0)).is_none());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PublishInterval(embassy_time::Duration);
+
+impl PublishInterval {
+    /// Returns `None` if `interval` is zero.
+    #[must_use]
+    pub const fn new(interval: embassy_time::Duration) -> Option<Self> {
+        if interval.as_ticks() == 0 {
+            return None;
+        }
+        Some(Self(interval))
+    }
+
+    /// The interval as an [`embassy_time::Duration`].
+    #[must_use]
+    pub const fn duration(self) -> embassy_time::Duration {
+        self.0
+    }
+}
+
 /// Every `interval`, queues the latest reading of each gauge.
 /// Gauges with no reading yet are skipped, so the retained message is never overwritten.
-pub async fn publish_loop(
-    gauges: &[&dyn Gauge],
-    mqtt: &MqttHandle,
-    interval: embassy_time::Duration,
-) {
-    let mut ticker = Ticker::every(interval);
+pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle, interval: PublishInterval) {
+    let mut ticker = Ticker::every(interval.duration());
     loop {
         ticker.next().await;
         for gauge in gauges {

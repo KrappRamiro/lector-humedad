@@ -17,6 +17,7 @@ use esp_idf_svc::{
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
 use fak_core::fault::{Fault, HasFault, WifiFault};
+use fak_core::tx_power::TxPower;
 use fak_core::wifi_link::{Action, DOWN_LIMIT, WifiLinkMonitor};
 use std::convert::Infallible;
 use thiserror::Error;
@@ -122,9 +123,8 @@ impl HasFault for WifiError {
 /// With `None`, the driver runs a full calibration on every boot.
 /// See <https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32c3/api-guides/RF_calibration.html>
 ///
-/// `max_tx_power` caps the transmit power, in units of 0.25 dBm, as `esp_wifi_set_max_tx_power` takes it.
-/// The valid range is 8 to 84 (2 dBm to 20 dBm), and the driver rounds the value down to a supported step
-/// (`esp_wifi.h` in ESP-IDF v6.1).
+/// `max_tx_power` caps the transmit power with `esp_wifi_set_max_tx_power`.
+/// [`TxPower`] holds only values in the range the driver accepts.
 /// With `None`, the driver default stays and the call is skipped.
 ///
 /// # Errors
@@ -135,7 +135,7 @@ pub fn connect(
     modem: Modem<'static>, // singleton of the radio peripheral (WiFi + Bluetooth). EspWifi consumes it
     sysloop: EspSystemEventLoop, // a handle to the ESP-IDF event loop. Unlike Modem, it can be cloned to get another handle
     nvs: Option<EspDefaultNvsPartition>,
-    max_tx_power: Option<i8>,
+    max_tx_power: Option<TxPower>,
 ) -> Result<EspWifi<'static>, WifiError> {
     // driver wifi
     // EspWifi is a Rust layer that calls the C functions that talk to the WiFi hardware.
@@ -165,7 +165,8 @@ pub fn connect(
 
     if let Some(power) = max_tx_power {
         // SAFETY: This is safe, because in the previous lines, the driver was initialized (EspWifi::new) and started (wifi.start), which the function requires.
-        esp!(unsafe { esp_wifi_set_max_tx_power(power) }).map_err(WifiError::TxPower)?;
+        esp!(unsafe { esp_wifi_set_max_tx_power(power.quarter_dbm()) })
+            .map_err(WifiError::TxPower)?;
     }
 
     // Logic for connecting to internet with retry incorporated

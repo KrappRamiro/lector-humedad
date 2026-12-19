@@ -66,7 +66,7 @@
 //!     wifi: wifi::Credentials { ssid: "my-network", password: "a-long-passphrase" },
 //!     sntp_server: "pool.ntp.org",
 //!     broker: mqtt::Broker { host: "192.168.1.10", port: 1883, password: "broker-password" },
-//!     // `None` keeps the driver default. In units of 0.25 dBm.
+//!     // `None` keeps the driver default. See `fak_core::tx_power::TxPower`.
 //!     wifi_max_tx_power: None,
 //!     // Received on `fak/v1/devices/{device_id}/commands/ping`.
 //!     commands: &["ping"],
@@ -117,11 +117,9 @@
 //!     let gauge = LatestGauge::new("moisture-01");
 //!     let gauges: [&dyn Gauge; 1] = [&gauge];
 //!     block_on(async {
-//!         let publish = mqtt::publish_loop(
-//!             &gauges,
-//!             &network.mqtt,
-//!             embassy_time::Duration::from_secs(60),
-//!         );
+//!         let interval = mqtt::PublishInterval::new(embassy_time::Duration::from_secs(60))
+//!             .expect("the interval is above zero");
+//!         let publish = mqtt::publish_loop(&gauges, &network.mqtt, interval);
 //!         let commands = async {
 //!             loop {
 //!                 let command = network.mqtt.receive_command().await;

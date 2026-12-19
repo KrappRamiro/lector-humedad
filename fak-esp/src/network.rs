@@ -28,6 +28,7 @@ use esp_idf_svc::{
 use fak_core::{
     fault::{Fault, HasFault, WifiFault},
     topics::{DeviceId, Topics},
+    tx_power::TxPower,
 };
 use thiserror::Error;
 
@@ -49,9 +50,9 @@ pub struct Config<'a> {
     pub sntp_server: &'a str,
     /// The MQTT broker to connect to.
     pub broker: Broker<'a>,
-    /// The cap on the WiFi transmit power, in units of 0.25 dBm (valid range 8 to 84).
+    /// The cap on the WiFi transmit power.
     /// `None` leaves the driver default. See [`wifi::connect`].
-    pub wifi_max_tx_power: Option<i8>,
+    pub wifi_max_tx_power: Option<TxPower>,
     /// The command names the device accepts, for [`mqtt::start`].
     /// Each one is received on `fak/v1/devices/{device_id}/commands/{name}`.
     pub commands: &'static [&'static str],
