@@ -223,6 +223,7 @@ asking.
   Without one, leave it out of docs, comments and upstream issues; cite the data sheet with version, page and section.
 - When a check finds something to fix in code or docs, fix it in the same session.
   Don't defer it to a later request; only replies posted to GitHub wait for the user.
+- When a constraint in a request needs new support code (a "no anyhow in fak-esp" rule once led to a 200-line cause-chain printer to save 6 lines in `main.rs`), state the cost against the gain and ask before writing it.
 - When a change moves existing code, keep every error path: an `?` replaced
   by `if let Ok` drops the error silently. Compare each `?` before and after.
 - When a problem may come from the editor, read its config in
