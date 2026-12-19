@@ -19,10 +19,10 @@
 //!     "fak/v1/devices/a1b2c3d4e5f6/readings/moisture-01"
 //! );
 //!
-//! // `command_name` is the reverse of `command`, and it ignores other devices.
+//! // `parse_command` is the reverse of `command`, and it ignores other devices.
 //! let topic = topics.command("calibrate");
-//! assert_eq!(topics.command_name(&topic), Some("calibrate"));
-//! assert_eq!(topics.command_name("fak/v1/devices/other/commands/calibrate"), None);
+//! assert_eq!(topics.parse_command(&topic), Some("calibrate"));
+//! assert_eq!(topics.parse_command("fak/v1/devices/other/commands/calibrate"), None);
 //! ```
 
 use core::fmt::Display;
@@ -100,7 +100,7 @@ impl Topics {
     /// The `{name}` segment of `topic` when it is a command topic of this device, else `None`.
     /// An empty name, or a name that holds another `/`, is not a command.
     #[must_use]
-    pub fn command_name<'t>(&self, topic: &'t str) -> Option<&'t str> {
+    pub fn parse_command<'t>(&self, topic: &'t str) -> Option<&'t str> {
         let name = topic
             .strip_prefix("fak/v1/devices/")?
             .strip_prefix(self.device_id.as_str())?
@@ -179,22 +179,22 @@ mod tests {
     }
 
     #[test]
-    fn command_name_round_trip() {
+    fn parse_command_round_trip() {
         let topics = fixture_topics();
-        assert_eq!(topics.command_name(&topics.command("ping")), Some("ping"));
+        assert_eq!(topics.parse_command(&topics.command("ping")), Some("ping"));
     }
 
     #[test]
-    fn command_name_of_another_device_is_none() {
+    fn parse_command_of_another_device_is_none() {
         let topics = fixture_topics();
         let other = Topics::new(DeviceId::from_mac([0, 0, 0, 0, 0, 1]));
-        assert_eq!(topics.command_name(&other.command("ping")), None);
+        assert_eq!(topics.parse_command(&other.command("ping")), None);
     }
 
     #[test]
-    fn command_name_of_a_readings_topic_is_none() {
+    fn parse_command_of_a_readings_topic_is_none() {
         let topics = fixture_topics();
-        assert_eq!(topics.command_name(&topics.reading("moisture-01")), None);
+        assert_eq!(topics.parse_command(&topics.reading("moisture-01")), None);
     }
 
     #[test]
@@ -211,14 +211,14 @@ mod tests {
     }
 
     #[test]
-    fn command_name_empty_is_none() {
+    fn parse_command_empty_is_none() {
         let topics = fixture_topics();
-        assert_eq!(topics.command_name(&topics.command("")), None);
+        assert_eq!(topics.parse_command(&topics.command("")), None);
     }
 
     #[test]
-    fn command_name_with_extra_segment_is_none() {
+    fn parse_command_with_extra_segment_is_none() {
         let topics = fixture_topics();
-        assert_eq!(topics.command_name(&topics.command("ping/extra")), None);
+        assert_eq!(topics.parse_command(&topics.command("ping/extra")), None);
     }
 }

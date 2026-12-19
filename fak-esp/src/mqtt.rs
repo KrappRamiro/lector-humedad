@@ -190,7 +190,7 @@ fn on_message(
     data: &[u8],
 ) {
     let Some(name) = topics
-        .command_name(topic)
+        .parse_command(topic)
         .and_then(|name| commands.iter().copied().find(|command| *command == name))
     else {
         log::warn!("dropping a message on {topic}: not a command of this device");
