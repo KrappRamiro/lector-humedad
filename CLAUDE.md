@@ -162,6 +162,9 @@ asking.
   `embuild::espidf::sysenv::output()` call in `build.rs`.
 - The gate never compiles the `no_run` example in `fak-esp/src/lib.rs`: clippy skips doctests and `cargo test-core` covers only fak-core.
   After a change to a public `fak-esp` signature, run `cargo test --doc -p fak-esp --all-features`, which compiles it for the ESP target.
+- The gate doesn't build the docs, so a broken intra-doc link survives it.
+  A doc link to a feature-gated module (`moisture`, `buzzer`) or to a private item warns only in some builds.
+  After editing `fak-esp` docs, run `RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps` with `--all-features` and with `--no-default-features`.
 - `--all-features` hides a broken no-feature build of `fak-esp`. The gate
   runs a second clippy with `-p fak-esp --no-default-features`.
 - An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
