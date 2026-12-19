@@ -17,7 +17,7 @@
 //! A sensor stores its readings in a [`fak_core::gauge::LatestGauge`], which the display loop and [`mqtt::publish_loop`] read.
 //!
 //! Outside [`boot`], the library never restarts the device.
-//! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail_on`].
+//! Every function returns an error, and the device's `main` decides what to do, usually [`restart::fail`].
 //!
 //! Every public error implements [`fak_core::fault::HasFault`], whose `fault()` returns a [`fak_core::fault::Fault`].
 //! That is the `E-` code, two hex digits like `E-1B`, that the device shows on its display.
@@ -69,7 +69,7 @@
 //!         peripherals.ledc.channel0,
 //!         peripherals.pins.gpio10,
 //!     )
-//!     .unwrap_or_else(|e| restart::fail_early_on(e));
+//!     .unwrap_or_else(|e| restart::fail_early(e));
 //!     let mut screen = boot::screen(
 //!         &mut buzzer,
 //!         Tm1637Screen::new(peripherals.pins.gpio5, peripherals.pins.gpio6, Brightness::L5),
@@ -80,7 +80,7 @@
 //!     // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up for as long as the device runs.
 //!     let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem);
 //!     let _adc1 = adc::adc1(peripherals.adc1)
-//!         .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
+//!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
 //!
 //!     // A sensor task stores its readings here; see `moisture::MoistureSensor::run`.
 //!     let gauge = LatestGauge::new("moisture-01");
@@ -92,7 +92,7 @@
 //!         tasks::forever(TaskFault::Publish, mqtt::publish_loop(&gauges, &network.mqtt, interval)),
 //!         tasks::wifi_monitor(&mut network.wifi),
 //!     ]);
-//!     restart::fail_on(&mut screen, &mut buzzer, exit);
+//!     restart::fail(&mut screen, &mut buzzer, exit);
 //! }
 //! ```
 pub mod adc;

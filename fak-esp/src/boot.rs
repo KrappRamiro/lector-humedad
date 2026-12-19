@@ -7,7 +7,7 @@
 //! The order matters, because each step needs the one before it to report its own failure:
 //!
 //! 1. [`start`] installs the logger and takes the peripherals. A failure here can only be logged.
-//! 2. The device builds its buzzer from the peripherals, and restarts with [`restart::fail_early_on`] if that fails.
+//! 2. The device builds its buzzer from the peripherals, and restarts with [`restart::fail_early`] if that fails.
 //! 3. [`screen`] brings up the display. A failure here sounds its code on the buzzer.
 //! 4. [`debug_targets`] and [`network`](fn@network) run with the display up, so their failures show and sound the code.
 //!
@@ -23,7 +23,7 @@
 //!     peripherals.ledc.channel0,
 //!     peripherals.pins.gpio10,
 //! )
-//! .unwrap_or_else(|e| restart::fail_early_on(e));
+//! .unwrap_or_else(|e| restart::fail_early(e));
 //! let mut screen = boot::screen(
 //!     &mut buzzer,
 //!     Tm1637Screen::new(peripherals.pins.gpio5, peripherals.pins.gpio6, Brightness::L5),
@@ -68,7 +68,7 @@ pub fn start() -> Peripherals {
     logging::install();
     // The singleton makes sure no two pieces of code drive the same pin.
     Peripherals::take().unwrap_or_else(|e| {
-        restart::fail_early(
+        restart::fail_early_with_code(
             Fault::Boot(BootFault::Peripherals),
             &anyhow::Error::new(e).context("taking the peripherals"),
         )
@@ -84,7 +84,7 @@ where
     S: Draw,
     E: HasFault + Into<anyhow::Error>,
 {
-    let mut screen = block_on(init).unwrap_or_else(|e| restart::fail_sounding_on(buzzer, e));
+    let mut screen = block_on(init).unwrap_or_else(|e| restart::fail_sounding(buzzer, e));
     display::show_blocking(&mut screen, Readout::NoReading);
     screen
 }
@@ -96,7 +96,7 @@ where
 pub fn debug_targets(screen: &mut impl Draw, buzzer: &mut impl Beeper, device_targets: &[&str]) {
     let targets = logging::MODULES.iter().chain(device_targets).copied();
     if let Err(e) = logging::set_debug_targets(targets) {
-        restart::fail_on(screen, buzzer, e);
+        restart::fail(screen, buzzer, e);
     }
 }
 
@@ -111,7 +111,7 @@ pub fn network(
     modem: Modem<'static>,
 ) -> &'static mut Network {
     let sysloop = EspSystemEventLoop::take().unwrap_or_else(|e| {
-        restart::fail(
+        restart::fail_with_code(
             screen,
             buzzer,
             Fault::Boot(BootFault::EventLoop),
@@ -119,7 +119,7 @@ pub fn network(
         )
     });
     let nvs = EspDefaultNvsPartition::take().unwrap_or_else(|e| {
-        restart::fail(
+        restart::fail_with_code(
             screen,
             buzzer,
             Fault::Boot(BootFault::Nvs),
@@ -127,5 +127,5 @@ pub fn network(
         )
     });
     network::setup(config, modem, sysloop, Some(nvs))
-        .unwrap_or_else(|e| restart::fail_on(screen, buzzer, e))
+        .unwrap_or_else(|e| restart::fail(screen, buzzer, e))
 }

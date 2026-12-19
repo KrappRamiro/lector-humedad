@@ -12,8 +12,8 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Outside `fak_esp::boot`, the library never restarts the device and never takes a peripheral singleton.
   `boot` runs the shared boot steps for `main.rs` (`start`, `screen`, `debug_targets`, `network`); the buzzer and the display are built in `main.rs` and passed in.
   Elsewhere `main.rs` decides, with `restart::fail` (shows the code, sounds it in Morse, then restarts), `restart::fail_sounding` (buzzer up, display not yet) or `restart::fail_early` (before the buzzer is up).
-  Each has an `_on` form (`restart::fail_on`) that takes an error implementing `fak_core::fault::HasFault`, which every public `fak-esp` error does.
-  The plain forms take the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
+  These take an error implementing `fak_core::fault::HasFault`, which every public `fak-esp` error does.
+  Each has a `_with_code` form (`restart::fail_with_code`) that takes the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
   `fak-esp` uses anyhow only to carry the reason of a restart; public functions return typed `thiserror` errors, and only `tasks::TaskExit` converts into an `anyhow::Error`.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.

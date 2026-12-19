@@ -83,7 +83,7 @@ fn main() {
         peripherals.pins.gpio10,
     );
     // let buzzer = fak_esp::buzzer::ActiveBuzzer::new(peripherals.pins.gpio10);
-    let mut buzzer = buzzer.unwrap_or_else(|e| restart::fail_early_on(e));
+    let mut buzzer = buzzer.unwrap_or_else(|e| restart::fail_early(e));
 
     // Set up the display as early as possible, so later failures can show their code.
     let mut screen = boot::screen(
@@ -104,8 +104,8 @@ fn main() {
 
     let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem);
 
-    let adc1 = adc::adc1(peripherals.adc1)
-        .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
+    let adc1 =
+        adc::adc1(peripherals.adc1).unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
 
     // When choosing pins, remember:
     // - GPIO 0-4   --> ADC pins
@@ -124,7 +124,7 @@ fn main() {
         &adc1,
         Duration::from_millis(100),
     )
-    .unwrap_or_else(|e| restart::fail_on(&mut screen, &mut buzzer, e));
+    .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
     let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
@@ -145,5 +145,5 @@ fn main() {
     // Normally, the code just loops, and nothing reaches beyond here.
     // --- //
     // `run_until_exit` dropped the tasks, so `screen` is free again.
-    restart::fail_on(&mut screen, &mut buzzer, exit);
+    restart::fail(&mut screen, &mut buzzer, exit);
 }

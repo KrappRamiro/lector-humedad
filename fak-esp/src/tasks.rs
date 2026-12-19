@@ -3,7 +3,7 @@
 //! A device builds one [`Task`] per job with [`forever`] or [`wifi_monitor`], and hands them all to [`run_until_exit`].
 //! That function polls them in turn on the current thread with `block_on`, and returns when the first one ends.
 //! There is no other executor, so a task that blocks instead of awaiting stops all of them.
-//! A task that ends is a fault, so the device then restarts with [`restart::fail_on`](crate::restart::fail_on).
+//! A task that ends is a fault, so the device then restarts with [`restart::fail`](crate::restart::fail).
 //!
 //! ```no_run
 //! # use fak_core::fault::TaskFault;
@@ -19,7 +19,7 @@
 //!     tasks::wifi_monitor(wifi),
 //! ]);
 //! // The tasks were dropped, so whatever they borrowed is free again.
-//! restart::fail_early_on(exit)
+//! restart::fail_early(exit)
 //! # }
 //! ```
 
@@ -38,7 +38,7 @@ pub type Task<'a> = Pin<Box<dyn Future<Output = TaskExit> + 'a>>;
 /// Why a task stopped.
 /// Tasks run forever, so ending is a fault.
 ///
-/// It carries its code ([`HasFault`]) and converts into an `anyhow::Error` with the reason, so it goes straight to [`restart::fail_on`](crate::restart::fail_on).
+/// It carries its code ([`HasFault`]) and converts into an `anyhow::Error` with the reason, so it goes straight to [`restart::fail`](crate::restart::fail).
 #[derive(Debug)]
 pub struct TaskExit {
     fault: Fault,
