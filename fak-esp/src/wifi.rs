@@ -9,7 +9,7 @@ use esp_idf_svc::{
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
 use fak_core::fault::{Fault, WifiFault};
-use fak_core::link::{Action, DOWN_LIMIT, LinkMonitor};
+use fak_core::wifi_link::{Action, DOWN_LIMIT, WifiLinkMonitor};
 use std::convert::Infallible;
 use thiserror::Error;
 
@@ -219,7 +219,7 @@ pub fn connect(
 ///
 /// Returns [`WifiError::LinkDown`] when the link stayed down for `DOWN_LIMIT`.
 pub async fn monitor(wifi: &mut EspWifi<'static>) -> Result<Infallible, WifiError> {
-    let mut link = LinkMonitor::default();
+    let mut link = WifiLinkMonitor::default();
 
     loop {
         Timer::after(CHECK_INTERVAL).await;
