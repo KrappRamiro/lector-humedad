@@ -1,4 +1,30 @@
 //! The device ID and the MQTT topics built from it.
+//!
+//! Every topic starts with `fak/v1/devices/{device_id}/`.
+//! Build the [`DeviceId`] once from the WiFi MAC, then pass it to the topic functions.
+//!
+//! ```
+//! use fak_core::topics::{
+//!     DeviceId, availability_topic, command_name, command_topic, reading_topic,
+//! };
+//!
+//! let id = DeviceId::from_mac([0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6]);
+//! assert_eq!(id.as_str(), "a1b2c3d4e5f6");
+//!
+//! assert_eq!(
+//!     availability_topic(&id),
+//!     "fak/v1/devices/a1b2c3d4e5f6/meta/availability"
+//! );
+//! assert_eq!(
+//!     reading_topic(&id, "moisture-01"),
+//!     "fak/v1/devices/a1b2c3d4e5f6/readings/moisture-01"
+//! );
+//!
+//! // `command_name` is the reverse of `command_topic`, and it ignores other devices.
+//! let topic = command_topic(&id, "calibrate");
+//! assert_eq!(command_name(&id, &topic), Some("calibrate"));
+//! assert_eq!(command_name(&id, "fak/v1/devices/other/commands/calibrate"), None);
+//! ```
 
 use core::fmt::Display;
 use core::fmt::Write;

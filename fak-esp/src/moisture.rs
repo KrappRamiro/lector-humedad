@@ -1,5 +1,10 @@
 //! The capacitive soil moisture sensor, sampled through the ADC.
 //! Its readings go to a [`LatestGauge`].
+//!
+//! Create the ADC1 driver with [`adc1`](crate::adc::adc1), then build a [`MoistureSensor`] with [`MoistureSensor::new`] on a pin and a borrow of that driver.
+//! Run [`MoistureSensor::run`] as a task with a [`LatestGauge`].
+//! It never returns: it samples forever, and a failed sample is stored as no reading.
+//! The display and publish tasks read the gauge, so they never touch the sensor.
 
 use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 

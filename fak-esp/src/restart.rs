@@ -2,7 +2,7 @@
 //!
 //! Before the restart, the device sounds the code in Morse on a buzzer, three times (see [`fak_core::morse`]).
 //! [`fail`] also shows the code on the display first.
-//! A device without a buzzer passes [`NoBeeper`](fak_core::morse::NoBeeper), and the same time passes in silence.
+//! A device without a buzzer passes [`NoBeeper`], and the same time passes in silence.
 //!
 //! The library never calls these functions.
 //! Every library function returns an error, and only the device's `main` calls them.
@@ -21,7 +21,7 @@ use crate::display::{self, Draw};
 /// The shortest time from a failure to the restart, in milliseconds.
 /// A device that fails on every boot restarts at most once per pause, so the log and the code stay readable.
 /// Codes that take longer to sound wait until their Morse ends.
-const MIN_PAUSE_MS: u32 = 10_000;
+pub const MIN_PAUSE_MS: u32 = 10_000;
 
 /// For a failure before the buzzer and the display are up: logs the code and `reason`, waits, then restarts.
 ///

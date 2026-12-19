@@ -7,6 +7,38 @@
 //!
 //! [`play`] drives a [`Beeper`] through the steps.
 //! It takes the wait as a parameter, so the tests run it on the PC with a fake buzzer.
+//!
+//! Build the steps with [`steps`], then give them to [`play`] with a buzzer and a function that waits.
+//! This example uses a fake buzzer that records every call, and a wait that adds up the time:
+//!
+//! ```
+//! use core::convert::Infallible;
+//! use fak_core::fault::{Fault, WifiFault};
+//! use fak_core::morse::{Beeper, play, steps};
+//!
+//! struct Recorder(Vec<bool>);
+//!
+//! impl Beeper for Recorder {
+//!     type Error = Infallible;
+//!
+//!     fn set(&mut self, on: bool) -> Result<(), Self::Error> {
+//!         self.0.push(on);
+//!         Ok(())
+//!     }
+//! }
+//!
+//! let mut buzzer = Recorder(Vec::new());
+//! let mut waited_ms = 0;
+//! // E-1B: "1" is .---- and "B" is -...
+//! let fault = Fault::Wifi(WifiFault::LinkLost);
+//! assert!(play(&mut buzzer, steps(fault), |ms| waited_ms += ms).is_ok());
+//!
+//! // 101 units of 100 ms: three repetitions of 29 units, and two gaps of 7.
+//! assert_eq!(waited_ms, 10_100);
+//! // The sequence starts with a sound, and `play` ends by switching the buzzer off.
+//! assert_eq!(buzzer.0.first(), Some(&true));
+//! assert_eq!(buzzer.0.last(), Some(&false));
+//! ```
 
 use core::fmt::Debug;
 

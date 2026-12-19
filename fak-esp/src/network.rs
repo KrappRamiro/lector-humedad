@@ -1,4 +1,13 @@
 //! Brings the network up in order: WiFi, clock sync, then MQTT.
+//!
+//! Fill a [`Config`] from `cfg.toml`, and call [`setup`] once per boot.
+//! It returns a `&'static mut` [`Network`]: `setup` leaks the value, so WiFi, SNTP and MQTT stay up without the caller keeping anything alive.
+//! A failure returns a [`SetupError`], and [`SetupError::fault`] gives the code to show before the restart.
+//! The order matters: the device ID comes from the WiFi MAC, and the readings need the synced clock for their timestamps.
+//!
+//! After `setup`, the device runs [`wifi::monitor`] on `Network::wifi` as a task, so a dropped link reconnects.
+//! It also passes `Network::mqtt` to [`mqtt::publish_loop`].
+//! If `Config::commands` is not empty, it reads them with [`MqttHandle::receive_command`] in a task of its own.
 
 use crate::{
     mqtt::{self, Broker, MqttError, MqttHandle},

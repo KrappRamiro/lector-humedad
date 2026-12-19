@@ -1,4 +1,12 @@
 //! WiFi station setup for the device.
+//!
+//! [`connect`] joins the network and returns the `EspWifi` driver once it has an IP address.
+//! Keep that driver alive: dropping it stops WiFi.
+//! Then run [`monitor`] on the driver as a task.
+//! It reconnects after a drop, and returns [`WifiError::LinkDown`] when the link stays down for too long.
+//! The decisions come from [`fak_core::wifi_link`], and this module carries them out.
+//!
+//! A device that uses [`network::setup`](crate::network::setup) doesn't call `connect` itself.
 
 use embassy_time::{Duration, Instant, Timer};
 use esp_idf_svc::{

@@ -1,4 +1,8 @@
 //! Logger setup for the device.
+//!
+//! Call [`install`] first in `main`, before anything logs.
+//! Then call [`set_debug_targets`] with [`MODULES`], plus any target of the binary, to print their debug lines.
+//! Until the levels are set, ESP-IDF prints only the default levels, so earlier lines show only warnings and errors.
 
 use esp_idf_svc::log::EspIdfLogFilter;
 use esp_idf_svc::sys::EspError;

@@ -1,4 +1,7 @@
 //! The ADC1 driver that analog sensors share.
+//!
+//! Call [`adc1`] once with the `ADC1` peripheral, and keep the driver in `main`.
+//! Each analog sensor, such as the moisture sensor in the `moisture` feature, borrows it for its own channel.
 
 use esp_idf_svc::{
     hal::adc::{ADC1, ADCU1, oneshot::AdcDriver},

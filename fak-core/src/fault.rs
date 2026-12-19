@@ -305,6 +305,19 @@ impl TaskFault {
 /// A code for a failure in logic that only one device has, from `0xF0` to `0xFF`.
 /// Reusable hardware and tasks get a shared code instead.
 /// Its constructor rejects the shared codes, so a device code can't collide with one.
+///
+/// Build it in a `const`, so a code outside the range fails the build instead of the device:
+///
+/// ```
+/// use fak_core::fault::{DeviceFault, Fault};
+///
+/// const MY_FAULT: DeviceFault = match DeviceFault::new(0xF0) {
+///     Ok(fault) => fault,
+///     Err(_) => panic!("device fault code is outside 0xF0 to 0xFF"),
+/// };
+///
+/// assert_eq!(Fault::Device(MY_FAULT).to_string(), "E-F0");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceFault(u8);
 

@@ -1,4 +1,16 @@
 //! MQTT 5 client that publishes the device's availability and its readings, and receives its commands.
+//!
+//! [`start`] creates the client and a thread that publishes for it, and returns an [`MqttHandle`].
+//! [`MqttHandle::wait_connected`] blocks until the broker accepts the connection.
+//! [`network::setup`](crate::network::setup) does both steps, so a device that uses it only touches the handle.
+//!
+//! The device then uses the handle in two ways:
+//!
+//! - [`publish_loop`] sends the latest reading of each gauge every `interval`, as a task.
+//! - [`MqttHandle::receive_command`] waits for the next command, in a task of its own.
+//!   Only the names given to [`start`] arrive.
+//!
+//! Sending never blocks: the handle queues readings for the MQTT thread and drops the newest one when the queue is full.
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::channel::Channel;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};

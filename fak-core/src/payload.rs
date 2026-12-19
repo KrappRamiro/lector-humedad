@@ -1,4 +1,25 @@
 //! The JSON bodies the device publishes over MQTT.
+//!
+//! [`online`] goes to the availability topic after the device connects, and the broker publishes [`OFFLINE`] there if the device drops.
+//! [`reading`] goes to a gauge's `readings/<name>` topic.
+//! Every `ts` is Unix seconds.
+//!
+//! ```
+//! use fak_core::gauge::{Reading, Value};
+//! use fak_core::payload;
+//!
+//! assert_eq!(
+//!     payload::online(1_700_000_000),
+//!     r#"{ "state": "online", "ts": 1700000000 }"#
+//! );
+//! assert_eq!(payload::OFFLINE, r#"{ "state": "offline" }"#);
+//!
+//! let reading = Reading { value: Value::Integer(42), ts: 1_700_000_000 };
+//! assert_eq!(
+//!     payload::reading(&reading),
+//!     r#"{ "value": 42, "ts": 1700000000 }"#
+//! );
+//! ```
 
 use crate::gauge::{Reading, Value};
 

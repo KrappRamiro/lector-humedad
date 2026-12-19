@@ -1,4 +1,9 @@
 //! Sets the system clock from an SNTP server.
+//!
+//! [`sync`] starts the client and blocks until SNTP reports the sync completed, or fails after the timeout.
+//! Call it after WiFi is up, because SNTP needs the network.
+//! Keep the returned `EspSntp` alive, so the clock keeps syncing.
+//! The readings' timestamps come from this clock, so nothing should publish before `sync` returns.
 
 use embassy_time::Instant;
 use esp_idf_svc::{

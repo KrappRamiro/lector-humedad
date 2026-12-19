@@ -1,4 +1,27 @@
 //! What a sensor measures and how the rest of the code reads it.
+//!
+//! A sensor task owns a [`LatestGauge`] and stores each reading in it.
+//! The display task and the publish task read it through the [`Gauge`] trait, so they don't know which sensor it is.
+//! A failed read stores `None`, which readers see as "no reading".
+//!
+//! ```
+//! use fak_core::gauge::{Gauge, LatestGauge, Reading, Value};
+//!
+//! let gauge = LatestGauge::new("moisture-01");
+//! assert_eq!(gauge.latest(), None);
+//!
+//! // The sensor task stores a reading.
+//! let reading = Reading { value: Value::from(42_u8), ts: 1_700_000_000 };
+//! gauge.store(Some(reading));
+//!
+//! // The display and publish tasks read it.
+//! assert_eq!(gauge.name(), "moisture-01");
+//! assert_eq!(gauge.latest(), Some(reading));
+//!
+//! // A failed read clears it.
+//! gauge.store(None);
+//! assert_eq!(gauge.latest(), None);
+//! ```
 
 use std::cell::Cell;
 
