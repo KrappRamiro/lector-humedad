@@ -68,7 +68,7 @@ A host test checks that this file has one row for every code there.
 | `E-48` | Creating the ADC1 driver failed. | At boot, after the network. | The serial log: ESP-IDF fails when the ADC1 unit is already in use or memory runs out. |
 | `E-49` | Setting up the moisture sensor's ADC channel failed. | At boot, after `E-48`'s step. | The serial log: resetting the pin, creating the calibration converter, or configuring the channel failed. The pin (GPIO0) and the attenuation are fixed in the code, so this is a code or configuration bug. |
 | `E-50` | The active buzzer pin couldn't be set as an output, or driven low. Only logged. | At boot, setting up the buzzer, if the device uses `ActiveBuzzer`. | The buzzer pin in `src/main.rs` (GPIO10). |
-| `E-51` | The passive buzzer's LEDC timer couldn't be configured. Only logged. | At boot, setting up the buzzer, if the device uses `PassiveBuzzer`. | `PASSIVE_FREQUENCY_HZ` in `fak-esp/src/buzzer.rs`, and the serial log. |
+| `E-51` | The passive buzzer's LEDC timer couldn't be configured. Only logged. | At boot, setting up the buzzer, if the device uses `PassiveBuzzer`. | `BUZZER_FREQUENCY_HZ` in `src/main.rs`, and the serial log. |
 | `E-52` | The passive buzzer's LEDC channel couldn't be configured on its pin. Only logged. | At boot, right after `E-51`'s step. | The buzzer pin in `src/main.rs` (GPIO10), and the serial log. |
 
 ## Task errors, `E-80` to `E-8F`

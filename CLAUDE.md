@@ -120,7 +120,7 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
      `-`. The pin drives it high while it sounds.
    - Passive buzzer (bare piezo, needs a wave): GPIO10 to one terminal, GND
      to the other. LEDC sends a 2700 Hz square wave
-     (`buzzer::PASSIVE_FREQUENCY_HZ`, tune it to the buzzer).
+     (`BUZZER_FREQUENCY_HZ` in `src/main.rs`, tune it to the buzzer).
    - GPIO10 drives about 20 mA by default (ESP32-C3 datasheet, section
      2.2). A buzzer that draws more needs a transistor between the pin and
      the buzzer.

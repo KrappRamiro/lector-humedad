@@ -68,6 +68,7 @@
 //!         peripherals.ledc.timer0,
 //!         peripherals.ledc.channel0,
 //!         peripherals.pins.gpio10,
+//!         2700,
 //!     )
 //!     .unwrap_or_else(|e| restart::fail_early(e));
 //!     let mut screen = boot::screen(

@@ -54,6 +54,16 @@ const WIFI_MAX_TX_POWER: TxPower = match TxPower::new(30) {
     Err(_) => panic!("WIFI_MAX_TX_POWER must be 8 to 84"),
 };
 
+/// The tone of the passive buzzer, in hertz.
+/// Tune it to the buzzer in use: its datasheet gives the resonant frequency, where it sounds loudest.
+const BUZZER_FREQUENCY_HZ: u32 = 2700;
+
+// The LEDC timer rejects 0, and that failure (`E-51`) can't be shown or sounded, so a bad value must fail the build.
+const _: () = assert!(
+    100 <= BUZZER_FREQUENCY_HZ && BUZZER_FREQUENCY_HZ <= 20_000,
+    "BUZZER_FREQUENCY_HZ must be 100 to 20000, a tone people can hear"
+);
+
 /// Where the device connects: WiFi, the time server and the MQTT broker, from `cfg.toml`.
 const NETWORK: network::Config<'static> = network::Config {
     wifi: wifi::Credentials {
@@ -82,6 +92,7 @@ fn main() {
         peripherals.ledc.timer0,
         peripherals.ledc.channel0,
         peripherals.pins.gpio10,
+        BUZZER_FREQUENCY_HZ,
     );
     // let buzzer = fak_esp::buzzer::ActiveBuzzer::new(peripherals.pins.gpio10);
     let mut buzzer = buzzer.unwrap_or_else(|e| restart::fail_early(e));

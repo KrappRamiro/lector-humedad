@@ -24,11 +24,6 @@ use fak_core::{
 };
 use thiserror::Error;
 
-/// The tone of the passive buzzer, in hertz.
-/// 2700 Hz is near the resonance of common passive piezo buzzers, where they sound loudest.
-/// Tune it to the buzzer in use: its datasheet gives the resonant frequency.
-pub const PASSIVE_FREQUENCY_HZ: u32 = 2700;
-
 /// A failure while setting up the buzzer.
 #[derive(Debug, Error)]
 pub enum BuzzerError {
@@ -82,7 +77,7 @@ impl Beeper for ActiveBuzzer {
     }
 }
 
-/// A bare piezo buzzer, driven with a square wave of [`PASSIVE_FREQUENCY_HZ`] from the LEDC peripheral.
+/// A bare piezo buzzer, driven with a square wave from the LEDC peripheral.
 /// The ESP32-C3 has only low-speed LEDC timers and channels.
 pub struct PassiveBuzzer {
     /// Declared before `_timer`, so it drops first.
@@ -92,7 +87,9 @@ pub struct PassiveBuzzer {
 }
 
 impl PassiveBuzzer {
-    /// Configures `timer` at [`PASSIVE_FREQUENCY_HZ`] and `channel` on `pin`, with the buzzer silent (duty 0).
+    /// Configures `timer` at `frequency_hz` and `channel` on `pin`, with the buzzer silent (duty 0).
+    ///
+    /// `frequency_hz` is the tone. A piezo sounds loudest at its resonant frequency, which its datasheet gives.
     ///
     /// # Errors
     ///
@@ -101,12 +98,13 @@ impl PassiveBuzzer {
         timer: T,
         channel: C,
         pin: impl OutputPin + 'static,
+        frequency_hz: u32,
     ) -> Result<Self, BuzzerError>
     where
         T: LedcTimer<SpeedMode = LowSpeed> + 'static,
         C: LedcChannel<SpeedMode = LowSpeed> + 'static,
     {
-        let config = TimerConfig::default().frequency(Hertz(PASSIVE_FREQUENCY_HZ));
+        let config = TimerConfig::default().frequency(Hertz(frequency_hz));
         let timer = LedcTimerDriver::new(timer, &config).map_err(BuzzerError::Timer)?;
         let channel = LedcDriver::new(channel, &timer, pin).map_err(BuzzerError::Channel)?;
         Ok(Self {
