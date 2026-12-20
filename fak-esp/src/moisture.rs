@@ -6,8 +6,6 @@
 //! It never returns: it samples forever, and a failed sample is stored as no reading.
 //! The display and publish tasks read the gauge, so they never touch the sensor.
 
-use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
-
 use embassy_time::{Duration, Timer};
 use esp_idf_svc::{
     hal::{
@@ -50,8 +48,6 @@ impl HasFault for MoistureError {
 enum SampleError {
     #[error("reading the ADC: {0}")]
     Adc(#[from] EspError),
-    #[error("reading the system clock: {0}")]
-    Clock(#[from] SystemTimeError),
 }
 
 /// One sample: the reading the gauge stores, plus what the sensor measured before converting, for the debug log.
@@ -122,14 +118,13 @@ impl<'d, C: AdcChannel> MoistureSensor<'d, C> {
         let reading_avg = u16::try_from(total_sum / READING_ITERATIONS)
             .expect("The average of u16 readings fits inside a u16. This expect will never happen");
         let percent_moisture = self.calibration.percent(reading_avg);
-        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 
         Ok(Sample {
             millivolts: reading_avg,
             percent: percent_moisture,
             reading: Reading {
                 value: Value::from(percent_moisture),
-                ts: timestamp,
+                ts: crate::sntp::unix_secs(),
             },
         })
     }

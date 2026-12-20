@@ -33,7 +33,9 @@ use fak_core::gauge::Gauge;
 use fak_core::payload;
 use fak_core::topics::{Topics, is_command_name};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+
+use crate::sntp;
 
 /// Where the broker is and how to log in.
 /// The user name is the device ID.
@@ -424,11 +426,7 @@ fn mqtt_thread(
                 }
             }
             Either3::First(()) => {
-                let ts = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |elapsed| elapsed.as_secs());
-
-                let body = payload::online(ts);
+                let body = payload::online(sntp::unix_secs());
 
                 // SAFETY: `client.handle()` is the live client, and `online_props` is `'static` (leaked
                 // above). esp-mqtt stores this pointer without copying it and reads it on the next

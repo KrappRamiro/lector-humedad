@@ -3,7 +3,7 @@
 //! [`sync`] starts the client and blocks until SNTP reports the sync completed, or fails after the timeout.
 //! Call it after WiFi is up, because SNTP needs the network.
 //! Keep the returned `EspSntp` alive, so the clock keeps syncing.
-//! The readings' timestamps come from this clock, so nothing should publish before `sync` returns.
+//! The readings' timestamps come from this clock through [`unix_secs`], so nothing should publish before `sync` returns.
 
 use embassy_time::Instant;
 use esp_idf_svc::{
@@ -12,7 +12,7 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use fak_core::fault::{Fault, HasFault, SntpFault};
-use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 /// A failure while syncing the clock over SNTP.
@@ -27,9 +27,6 @@ pub enum SntpError {
         /// The deadline that passed, in milliseconds.
         ms: u64,
     },
-    /// The system clock reads a time before 1970.
-    #[error("reading the system clock after the SNTP sync")]
-    Clock(#[source] SystemTimeError),
 }
 
 impl HasFault for SntpError {
@@ -38,7 +35,6 @@ impl HasFault for SntpError {
         Fault::Sntp(match self {
             Self::Start(_) => SntpFault::Start,
             Self::Timeout { .. } => SntpFault::Timeout,
-            Self::Clock(_) => SntpFault::Clock,
         })
     }
 }
@@ -61,7 +57,6 @@ impl HasFault for SntpError {
 ///
 /// Returns [`SntpError::Start`] if the client can't start.
 /// Returns [`SntpError::Timeout`] if the clock hasn't synced within `timeout`.
-/// Returns [`SntpError::Clock`] if the system clock reads a time before 1970.
 pub fn sync(server: &str, timeout: embassy_time::Duration) -> Result<EspSntp<'static>, SntpError> {
     // `servers` has one slot per CONFIG_LWIP_SNTP_MAX_SERVERS.
     // Filling only the first keeps this compiling if that option grows,
@@ -77,13 +72,7 @@ pub fn sync(server: &str, timeout: embassy_time::Duration) -> Result<EspSntp<'st
     loop {
         if sntp.get_sync_status() == SyncStatus::Completed {
             log::debug!("clock synced after {} ms", started.elapsed().as_millis());
-            let unix_time = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(SntpError::Clock)?;
-            log::info!(
-                "clock synced over SNTP: {} s since 1970 (UTC)",
-                unix_time.as_secs()
-            );
+            log::info!("clock synced over SNTP: {} s since 1970 (UTC)", unix_secs());
             return Ok(sntp);
         }
         if Instant::now() > deadline {
@@ -93,4 +82,15 @@ pub fn sync(server: &str, timeout: embassy_time::Duration) -> Result<EspSntp<'st
         }
         FreeRtos::delay_ms(100);
     }
+}
+
+/// Seconds since 1970 (UTC), as the system clock reads them.
+///
+/// After [`sync`] the clock holds the SNTP time.
+/// Before it, the clock counts from boot, so the value is meaningless; a clock before 1970 gives 0.
+#[must_use]
+pub fn unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }

@@ -50,7 +50,6 @@ A host test checks that this file has one row for every code there.
 |---|---|---|---|
 | `E-20` | The SNTP client didn't start. | At boot, after WiFi. | `sntp_server` in `cfg.toml`, and the serial log. |
 | `E-21` | The clock didn't sync within 30 s. | At boot, after WiFi. | That the WiFi network reaches the internet, `sntp_server` in `cfg.toml`, and that nothing blocks UDP port 123. |
-| `E-22` | The system clock reads a time before 1970 after the sync. | At boot, after the sync. | A bug: read the serial log. |
 
 ## MQTT errors, `E-30` to `E-3F`
 

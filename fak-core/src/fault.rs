@@ -195,13 +195,11 @@ pub enum SntpFault {
     Start,
     /// The clock didn't sync in time, `E-21`.
     Timeout,
-    /// Reading the system clock after the sync, `E-22`.
-    Clock,
 }
 
 impl SntpFault {
     /// Every variant, for the tests that check the code table.
-    pub const ALL: [Self; 3] = [Self::Start, Self::Timeout, Self::Clock];
+    pub const ALL: [Self; 2] = [Self::Start, Self::Timeout];
 
     /// The number shown after `E-`.
     #[must_use]
@@ -209,7 +207,6 @@ impl SntpFault {
         match self {
             Self::Start => 0x20,
             Self::Timeout => 0x21,
-            Self::Clock => 0x22,
         }
     }
 }
@@ -447,7 +444,6 @@ mod tests {
         assert_eq!(WifiFault::LinkLost.code(), 0x1B);
         assert_eq!(SntpFault::Start.code(), 0x20);
         assert_eq!(SntpFault::Timeout.code(), 0x21);
-        assert_eq!(SntpFault::Clock.code(), 0x22);
         assert_eq!(MqttFault::Client.code(), 0x30);
         assert_eq!(MqttFault::Thread.code(), 0x31);
         assert_eq!(MqttFault::BrokerTimeout.code(), 0x32);
@@ -471,7 +467,7 @@ mod tests {
         // A new variant breaks the build at its match, so update that area's count below and its `ALL`.
         const BOOT: usize = 4;
         const WIFI: usize = 12;
-        const SNTP: usize = 3;
+        const SNTP: usize = 2;
         const MQTT: usize = 4;
         const HARDWARE: usize = 8;
         const TASK: usize = 3;
@@ -504,7 +500,7 @@ mod tests {
         };
         check(&WifiFault::ALL, WIFI);
         let _ = |f: SntpFault| match f {
-            SntpFault::Start | SntpFault::Timeout | SntpFault::Clock => (),
+            SntpFault::Start | SntpFault::Timeout => (),
         };
         check(&SntpFault::ALL, SNTP);
         let _ = |f: MqttFault| match f {
