@@ -58,7 +58,6 @@ A host test checks that this file has one row for every code there.
 | `E-30` | The MQTT client (esp-mqtt) refused to start. | At boot, after SNTP. | `mqtt_host` and `mqtt_port` in `cfg.toml`, and the serial log. |
 | `E-31` | Spawning the MQTT thread failed. | At boot, after the client starts. | The error in the serial log, usually memory. |
 | `E-32` | The broker didn't accept the connection within 30 s. | At boot, after the client starts. | That the `fak-supporting` stack runs, that `mqtt_host` is the LAN IP of that machine on the device's network, that the machine's firewall lets port 1883 in, and that `mqtt_password` matches the one given to `just mqtt-user <device-id>`. |
-| `E-33` | A command name is empty or holds `/`, `+` or `#`. | At boot, before the client starts. | `commands` in `network::Config` in `src/main.rs`: a bug. |
 
 ## Hardware errors, `E-40` to `E-7F`
 

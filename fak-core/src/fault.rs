@@ -220,18 +220,11 @@ pub enum MqttFault {
     Thread,
     /// The broker didn't accept the connection in time, `E-32`.
     BrokerTimeout,
-    /// A command name that can't be a topic segment, `E-33`.
-    CommandName,
 }
 
 impl MqttFault {
     /// Every variant, for the tests that check the code table.
-    pub const ALL: [Self; 4] = [
-        Self::Client,
-        Self::Thread,
-        Self::BrokerTimeout,
-        Self::CommandName,
-    ];
+    pub const ALL: [Self; 3] = [Self::Client, Self::Thread, Self::BrokerTimeout];
 
     /// The number shown after `E-`.
     #[must_use]
@@ -240,7 +233,6 @@ impl MqttFault {
             Self::Client => 0x30,
             Self::Thread => 0x31,
             Self::BrokerTimeout => 0x32,
-            Self::CommandName => 0x33,
         }
     }
 }
@@ -447,7 +439,6 @@ mod tests {
         assert_eq!(MqttFault::Client.code(), 0x30);
         assert_eq!(MqttFault::Thread.code(), 0x31);
         assert_eq!(MqttFault::BrokerTimeout.code(), 0x32);
-        assert_eq!(MqttFault::CommandName.code(), 0x33);
         assert_eq!(HardwareFault::DisplayClkPin.code(), 0x40);
         assert_eq!(HardwareFault::DisplayDioPin.code(), 0x41);
         assert_eq!(HardwareFault::DisplayInit.code(), 0x42);
@@ -468,7 +459,7 @@ mod tests {
         const BOOT: usize = 4;
         const WIFI: usize = 12;
         const SNTP: usize = 2;
-        const MQTT: usize = 4;
+        const MQTT: usize = 3;
         const HARDWARE: usize = 8;
         const TASK: usize = 3;
         fn check<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], count: usize) {
@@ -504,10 +495,7 @@ mod tests {
         };
         check(&SntpFault::ALL, SNTP);
         let _ = |f: MqttFault| match f {
-            MqttFault::Client
-            | MqttFault::Thread
-            | MqttFault::BrokerTimeout
-            | MqttFault::CommandName => (),
+            MqttFault::Client | MqttFault::Thread | MqttFault::BrokerTimeout => (),
         };
         check(&MqttFault::ALL, MQTT);
         let _ = |f: HardwareFault| match f {

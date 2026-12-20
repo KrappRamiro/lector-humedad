@@ -43,7 +43,7 @@
 //! The boot sequence of a device, shortened from the `main` of `lector-humedad`.
 //!
 //! ```no_run
-//! # use fak_core::{fault::TaskFault, gauge::{Gauge, LatestGauge}};
+//! # use fak_core::{fault::TaskFault, gauge::{Gauge, LatestGauge}, topics::CommandNames};
 //! # use fak_esp::{
 //! #     adc, boot,
 //! #     buzzer::PassiveBuzzer,
@@ -58,7 +58,7 @@
 //!     // `None` keeps the driver default. See `fak_core::tx_power::TxPower`.
 //!     wifi_max_tx_power: None,
 //!     // A device that lists commands reads them with `mqtt::MqttHandle::receive_command`, in a task of its own.
-//!     commands: &[],
+//!     commands: CommandNames::NONE,
 //! };
 //!
 //! fn main() {

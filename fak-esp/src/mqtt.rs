@@ -31,7 +31,7 @@ use esp_idf_svc::sys::{
 use fak_core::fault::{Fault, HasFault, MqttFault};
 use fak_core::gauge::Gauge;
 use fak_core::payload;
-use fak_core::topics::{Topics, is_command_name};
+use fak_core::topics::{CommandNames, Topics};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -64,12 +64,6 @@ pub enum MqttError {
         /// The timeout that ran out, in seconds.
         secs: u64,
     },
-    /// A command name is empty or holds `/`, `+` or `#`, so it can't be a topic segment.
-    #[error("command name `{name}` is empty or holds `/`, `+` or `#`")]
-    CommandName {
-        /// The rejected name.
-        name: &'static str,
-    },
 }
 
 impl HasFault for MqttError {
@@ -79,7 +73,6 @@ impl HasFault for MqttError {
             Self::Client(_) => MqttFault::Client,
             Self::Thread(_) => MqttFault::Thread,
             Self::ConnectTimeout { .. } => MqttFault::BrokerTimeout,
-            Self::CommandName { .. } => MqttFault::CommandName,
         })
     }
 }
@@ -297,17 +290,14 @@ impl MqttHandle {
 ///
 /// # Errors
 ///
-/// Returns [`MqttError::CommandName`] if a name in `commands` can't be a topic segment,
-/// [`MqttError::Client`] if esp-mqtt can't create the client,
+/// Returns [`MqttError::Client`] if esp-mqtt can't create the client,
 /// and [`MqttError::Thread`] if the publishing thread can't be spawned.
 pub fn start(
     topics: &Topics,
     broker: Broker<'_>,
-    commands: &'static [&'static str],
+    commands: CommandNames,
 ) -> Result<MqttHandle, MqttError> {
-    if let Some(name) = commands.iter().copied().find(|name| !is_command_name(name)) {
-        return Err(MqttError::CommandName { name });
-    }
+    let commands = commands.names();
     let url = format!("mqtt://{}:{}", broker.host, broker.port);
     log::info!("connecting to the MQTT broker at {url}");
     let availability = topics.availability();

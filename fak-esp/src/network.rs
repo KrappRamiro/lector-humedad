@@ -27,7 +27,7 @@ use esp_idf_svc::{
 };
 use fak_core::{
     fault::{Fault, HasFault, WifiFault},
-    topics::{DeviceId, Topics},
+    topics::{CommandNames, DeviceId, Topics},
     tx_power::TxPower,
 };
 use thiserror::Error;
@@ -55,7 +55,7 @@ pub struct Config<'a> {
     pub wifi_max_tx_power: Option<TxPower>,
     /// The command names the device accepts, for [`mqtt::start`].
     /// Each one is received on `fak/v1/devices/{device_id}/commands/{name}`.
-    pub commands: &'static [&'static str],
+    pub commands: CommandNames,
 }
 
 /// What [`setup`] hands over once everything is connected.

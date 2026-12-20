@@ -8,6 +8,7 @@ use fak_core::{
     fault::TaskFault,
     gauge::{Gauge, LatestGauge},
     moisture::Calibration,
+    topics::CommandNames,
     tx_power::TxPower,
 };
 use fak_esp::{
@@ -67,7 +68,7 @@ const NETWORK: network::Config<'static> = network::Config {
     },
     wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
     // lector-humedad has no commands yet.
-    commands: &[],
+    commands: CommandNames::NONE,
 };
 
 fn main() {

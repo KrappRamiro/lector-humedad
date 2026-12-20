@@ -112,8 +112,62 @@ impl Topics {
 /// Whether `name` can be a command name: not empty, and without `/`, `+` or `#`.
 /// A `/` would add a topic level, and `+` or `#` would make the subscribe filter a wildcard.
 #[must_use]
-pub fn is_command_name(name: &str) -> bool {
-    !name.is_empty() && !name.contains(['/', '+', '#'])
+pub const fn is_command_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    // A `while` loop, because `for` and iterators are not allowed in a `const fn`.
+    // Checking bytes is enough: in UTF-8 these ASCII bytes never appear inside another character.
+    let mut i = 0;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'/' | b'+' | b'#') {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The command names a device accepts, each one a valid command name (see [`is_command_name`]).
+///
+/// [`CommandNames::new`] is a `const fn`, so an invalid name in a `const` fails the build instead of restarting the device.
+///
+/// ```
+/// use fak_core::topics::CommandNames;
+///
+/// const COMMANDS: CommandNames = match CommandNames::new(&["ping", "relay-on"]) {
+///     Some(commands) => commands,
+///     None => panic!("a command name is empty or holds `/`, `+` or `#`"),
+/// };
+/// assert_eq!(COMMANDS.names(), ["ping", "relay-on"]);
+/// assert!(CommandNames::new(&["led/on"]).is_none());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandNames(&'static [&'static str]);
+
+impl CommandNames {
+    /// No commands: the device subscribes to nothing.
+    pub const NONE: Self = Self(&[]);
+
+    /// The names in `names`, or `None` if one of them is not a valid command name.
+    #[must_use]
+    pub const fn new(names: &'static [&'static str]) -> Option<Self> {
+        let mut i = 0;
+        while i < names.len() {
+            if !is_command_name(names[i]) {
+                return None;
+            }
+            i += 1;
+        }
+        Some(Self(names))
+    }
+
+    /// The names, in the order given to [`CommandNames::new`].
+    #[must_use]
+    pub const fn names(self) -> &'static [&'static str] {
+        self.0
+    }
 }
 
 #[cfg(test)]
@@ -201,6 +255,22 @@ mod tests {
     fn valid_command_names() {
         assert!(is_command_name("ping"));
         assert!(is_command_name("relay-on"));
+    }
+
+    #[test]
+    fn command_names_reject_an_invalid_name() {
+        assert!(CommandNames::new(&["ping", "a+b"]).is_none());
+        assert!(CommandNames::new(&[""]).is_none());
+    }
+
+    #[test]
+    fn command_names_keep_valid_names() {
+        let commands = CommandNames::new(&["ping", "relay-on"]);
+        assert_eq!(
+            commands.map(CommandNames::names),
+            Some(&["ping", "relay-on"][..])
+        );
+        assert!(CommandNames::NONE.names().is_empty());
     }
 
     #[test]
