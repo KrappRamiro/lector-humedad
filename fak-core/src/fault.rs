@@ -91,8 +91,6 @@ pub trait HasFault {
 /// Boot steps that run before the network, `E-01` to `E-0F`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootFault {
-    /// Setting the log levels, `E-01`.
-    LogLevels,
     /// Taking the peripherals, `E-02`.
     Peripherals,
     /// Taking the system event loop, `E-03`.
@@ -103,18 +101,12 @@ pub enum BootFault {
 
 impl BootFault {
     /// Every variant, for the tests that check the code table.
-    pub const ALL: [Self; 4] = [
-        Self::LogLevels,
-        Self::Peripherals,
-        Self::EventLoop,
-        Self::Nvs,
-    ];
+    pub const ALL: [Self; 3] = [Self::Peripherals, Self::EventLoop, Self::Nvs];
 
     /// The number shown after `E-`.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
-            Self::LogLevels => 0x01,
             Self::Peripherals => 0x02,
             Self::EventLoop => 0x03,
             Self::Nvs => 0x04,
@@ -418,7 +410,6 @@ mod tests {
 
     #[test]
     fn table_codes() {
-        assert_eq!(BootFault::LogLevels.code(), 0x01);
         assert_eq!(BootFault::Peripherals.code(), 0x02);
         assert_eq!(BootFault::EventLoop.code(), 0x03);
         assert_eq!(BootFault::Nvs.code(), 0x04);
@@ -456,7 +447,7 @@ mod tests {
     fn all_lists_every_variant() {
         // Each match names every variant and has no `_` arm.
         // A new variant breaks the build at its match, so update that area's count below and its `ALL`.
-        const BOOT: usize = 4;
+        const BOOT: usize = 3;
         const WIFI: usize = 12;
         const SNTP: usize = 2;
         const MQTT: usize = 3;
@@ -469,10 +460,7 @@ mod tests {
             }
         }
         let _ = |f: BootFault| match f {
-            BootFault::LogLevels
-            | BootFault::Peripherals
-            | BootFault::EventLoop
-            | BootFault::Nvs => (),
+            BootFault::Peripherals | BootFault::EventLoop | BootFault::Nvs => (),
         };
         check(&BootFault::ALL, BOOT);
         let _ = |f: WifiFault| match f {

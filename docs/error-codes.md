@@ -22,7 +22,6 @@ A host test checks that this file has one row for every code there.
 
 | Code | What it means | When it happens | What to check |
 |---|---|---|---|
-| `E-01` | ESP-IDF rejected the log level of a log target. | At boot, right after the display is up, while setting the levels of `fak_esp::logging::MODULES` and `DEBUG_TARGETS`. | The target named in the serial log, in `DEBUG_TARGETS` in `src/main.rs`. |
 | `E-02` | Taking the peripherals failed. Only logged. | First step of `main`. `Peripherals::take` fails only if something took them before. | A code change that takes the peripherals twice. |
 | `E-03` | Taking the system event loop failed. | At boot, before WiFi. | A code change that takes the event loop twice, or the ESP-IDF error in the serial log. |
 | `E-04` | Taking the default NVS partition failed. | At boot, before WiFi. A full partition, or one from a newer version, is erased and kept, so it doesn't cause this. | A code change that takes the partition twice, or a flash error in the serial log. |

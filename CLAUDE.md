@@ -10,7 +10,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Reusable firmware code is in the `fak-esp` crate, and pure logic with host tests is in `fak-core`.
 - `fak-esp` features: `tm1637` (display driver), `moisture` (sensor) and `buzzer` (active or passive buzzer).
   Outside `fak_esp::boot`, the library never restarts the device and never takes a peripheral singleton.
-  `boot` runs the shared boot steps for `main.rs` (`start`, `screen`, `debug_targets`, `network`); the buzzer and the display are built in `main.rs` and passed in.
+  `boot` runs the shared boot steps for `main.rs` (`start`, `screen`, `network`); the buzzer and the display are built in `main.rs` and passed in.
   Elsewhere `main.rs` decides, with `restart::fail` (shows the code, sounds it in Morse, then restarts), `restart::fail_sounding` (buzzer up, display not yet) or `restart::fail_early` (before the buzzer is up).
   These take an error implementing `fak_core::fault::HasFault`, which every public `fak-esp` error does.
   Each has a `_with_code` form (`restart::fail_with_code`) that takes the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
@@ -37,7 +37,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   `E-00` is reserved for a future error.
 - Log targets of moved modules start with `fak_esp::`. `fak_esp::logging::MODULES` lists every module except `fak_esp::moisture`, which the binary opts into through `DEBUG_TARGETS`.
   The binary's own targets are in `DEBUG_TARGETS` in `src/main.rs`.
-  Levels are set after the display init, so log lines before it print only warnings and errors.
+  `boot::start` sets the levels right after installing the logger; a target it can't set only logs a warning.
 
 ## Which document decides
 

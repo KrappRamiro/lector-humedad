@@ -72,7 +72,7 @@ const NETWORK: network::Config<'static> = network::Config {
 };
 
 fn main() {
-    let peripherals = boot::start();
+    let peripherals = boot::start(DEBUG_TARGETS);
 
     // The buzzer goes first, so a display failure, which can't show its code, still sounds it.
     // A buzzer failure can only be logged.
@@ -97,8 +97,6 @@ fn main() {
     );
 
     // From here on, every failure shows its code and sounds it.
-    boot::debug_targets(&mut screen, &mut buzzer, DEBUG_TARGETS);
-
     log::info!("Welcome to lector humedad!");
     log::info!("MQTT host: {}", config::MQTT_HOST);
     log::info!("WiFi SSID: {}", config::WIFI_SSID);

@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn starts_and_ends_with_sound() {
-        let all: Vec<Step> = steps(Fault::Boot(BootFault::LogLevels)).collect();
+        let all: Vec<Step> = steps(Fault::Boot(BootFault::Peripherals)).collect();
         assert!(all.first().is_some_and(|s| s.on));
         assert!(all.last().is_some_and(|s| s.on));
     }

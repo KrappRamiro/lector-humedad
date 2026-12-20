@@ -6,10 +6,10 @@
 //!
 //! The order matters, because each step needs the one before it to report its own failure:
 //!
-//! 1. [`start`] installs the logger and takes the peripherals. A failure here can only be logged.
+//! 1. [`start`] installs the logger, sets the log levels and takes the peripherals. A failure here can only be logged.
 //! 2. The device builds its buzzer from the peripherals, and restarts with [`restart::fail_early`] if that fails.
 //! 3. [`screen`] brings up the display. A failure here sounds its code on the buzzer.
-//! 4. [`debug_targets`] and [`network`](fn@network) run with the display up, so their failures show and sound the code.
+//! 4. [`network`](fn@network) runs with the display up, so its failures show and sound the code.
 //!
 //! The buzzer type, the display pins and the brightness belong to the device, so the device builds them and passes them in.
 //!
@@ -17,7 +17,7 @@
 //! # use esp_idf_svc::hal::task::block_on;
 //! # use fak_esp::{boot, buzzer::PassiveBuzzer, display::tm1637::{Brightness, Tm1637Screen}, network, restart};
 //! # fn device(config: &network::Config<'_>) {
-//! let peripherals = boot::start();
+//! let peripherals = boot::start(&["my_device"]);
 //! let mut buzzer = PassiveBuzzer::new(
 //!     peripherals.ledc.timer0,
 //!     peripherals.ledc.channel0,
@@ -28,7 +28,6 @@
 //!     &mut buzzer,
 //!     Tm1637Screen::new(peripherals.pins.gpio5, peripherals.pins.gpio6, Brightness::L5),
 //! );
-//! boot::debug_targets(&mut screen, &mut buzzer, &["my_device"]);
 //! let network = boot::network(&mut screen, &mut buzzer, config, peripherals.modem);
 //! # }
 //! ```
@@ -54,18 +53,21 @@ use crate::{
 /// Links the runtime patches, installs the logger and takes the peripherals.
 ///
 /// Call it first in `main`, once.
+/// The logger prints Debug lines for every module in [`logging::MODULES`] and every target in `device_targets`,
+/// the device's own log targets, such as the binary's crate name.
+/// Every other target prints only warnings and errors.
 /// The display needs pins from the peripherals, so a failure to take them can only be logged (`E-02`).
 ///
 /// # Panics
 ///
 /// Panics if a logger is already installed, for example on a second call.
 #[must_use]
-pub fn start() -> Peripherals {
+pub fn start(device_targets: &[&str]) -> Peripherals {
     // Without this call, some runtime patches of esp-idf-sys might not link.
     // See https://github.com/esp-rs/esp-idf-template/issues/71
     esp_idf_svc::sys::link_patches();
     // It can't fail, so it goes first and every later failure is logged.
-    logging::install();
+    logging::install(device_targets);
     // The singleton makes sure no two pieces of code drive the same pin.
     Peripherals::take().unwrap_or_else(|e| {
         restart::fail_early_with_code(
@@ -87,17 +89,6 @@ where
     let mut screen = block_on(init).unwrap_or_else(|e| restart::fail_sounding(buzzer, e));
     display::show_blocking(&mut screen, Readout::NoReading);
     screen
-}
-
-/// Sets every module in [`logging::MODULES`] and every target in `device_targets` to Debug level.
-///
-/// `device_targets` are the device's own log targets, such as the binary's crate name.
-/// Log lines before this call print only warnings and errors.
-pub fn debug_targets(screen: &mut impl Draw, buzzer: &mut impl Beeper, device_targets: &[&str]) {
-    let targets = logging::MODULES.iter().chain(device_targets).copied();
-    if let Err(e) = logging::set_debug_targets(targets) {
-        restart::fail(screen, buzzer, e);
-    }
 }
 
 /// Takes the system event loop and the default NVS partition, then runs [`network::setup`].

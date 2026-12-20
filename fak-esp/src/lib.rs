@@ -62,7 +62,7 @@
 //! };
 //!
 //! fn main() {
-//!     let peripherals = boot::start();
+//!     let peripherals = boot::start(&["my_device"]);
 //!     // The buzzer goes before the display, so a display failure still sounds its code.
 //!     let mut buzzer = PassiveBuzzer::new(
 //!         peripherals.ledc.timer0,
@@ -76,7 +76,6 @@
 //!     );
 //!
 //!     // The display is up, so from here on every failure shows and sounds its code before the restart.
-//!     boot::debug_targets(&mut screen, &mut buzzer, &["my_device"]);
 //!     // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up for as long as the device runs.
 //!     let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem);
 //!     let _adc1 = adc::adc1(peripherals.adc1)
