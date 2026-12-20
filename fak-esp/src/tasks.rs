@@ -1,6 +1,6 @@
 //! The device's tasks: futures that run forever, side by side on the main thread.
 //!
-//! A device builds one [`Task`] per job with [`forever`] or [`wifi_monitor`], and hands them all to [`run_until_exit`].
+//! A device builds one [`Task`] per job with [`forever`] or [`until_error`], and hands them all to [`run_until_exit`].
 //! That function polls them in turn on the current thread with `block_on`, and returns when the first one ends.
 //! There is no other executor, so a task that blocks instead of awaiting stops all of them.
 //! A task that ends is a fault, so the device then restarts with [`restart::fail`](crate::restart::fail).
@@ -13,7 +13,7 @@
 //!
 //! ```no_run
 //! # use fak_core::fault::TaskFault;
-//! # use fak_esp::{restart, tasks};
+//! # use fak_esp::{restart, tasks, wifi};
 //! # fn device(wifi: &mut esp_idf_svc::wifi::EspWifi<'static>) {
 //! let exit = tasks::run_until_exit([
 //!     tasks::forever(TaskFault::Sensor, async {
@@ -22,20 +22,18 @@
 //!             embassy_time::Timer::after_secs(1).await;
 //!         }
 //!     }),
-//!     tasks::wifi_monitor(wifi),
+//!     tasks::until_error(wifi::monitor(wifi)),
 //! ]);
 //! // The tasks were dropped, so whatever they borrowed is free again.
 //! restart::fail_early(exit)
 //! # }
 //! ```
 
-use std::pin::Pin;
+use std::{convert::Infallible, pin::Pin};
 
 use embassy_futures::select::select_array;
-use esp_idf_svc::{hal::task::block_on, wifi::EspWifi};
+use esp_idf_svc::hal::task::block_on;
 use fak_core::fault::{Fault, HasFault, TaskFault};
-
-use crate::wifi;
 
 /// A task as [`run_until_exit`] takes it: a boxed future that borrows for `'a`.
 /// Boxing gives futures of different types one type, so they fit in one array.
@@ -75,11 +73,14 @@ pub fn forever<'a>(fault: TaskFault, future: impl Future<Output = ()> + 'a) -> T
     })
 }
 
-/// Runs [`wifi::monitor`].
-/// It ends only when the link stays down too long, with the code of the [`wifi::WifiError`].
-pub fn wifi_monitor<'a>(wifi: &'a mut EspWifi<'static>) -> Task<'a> {
+/// Wraps a future that runs until it fails, such as [`wifi::monitor`](crate::wifi::monitor).
+/// It can only end with an error, and the task exits with that error's code and reason.
+pub fn until_error<'a, E>(future: impl Future<Output = Result<Infallible, E>> + 'a) -> Task<'a>
+where
+    E: HasFault + Into<anyhow::Error>,
+{
     Box::pin(async move {
-        let Err(e) = wifi::monitor(wifi).await;
+        let Err(e) = future.await;
         TaskExit {
             fault: e.fault(),
             reason: e.into(),

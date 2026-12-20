@@ -90,7 +90,7 @@
 //!     let exit = tasks::run_until_exit([
 //!         tasks::forever(TaskFault::Display, display::display_loop(&gauge, &mut screen)),
 //!         tasks::forever(TaskFault::Publish, mqtt::publish_loop(&gauges, &network.mqtt, interval)),
-//!         tasks::wifi_monitor(&mut network.wifi),
+//!         tasks::until_error(wifi::monitor(&mut network.wifi)),
 //!     ]);
 //!     restart::fail(&mut screen, &mut buzzer, exit);
 //! }

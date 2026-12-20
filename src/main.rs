@@ -149,7 +149,7 @@ fn main() {
             TaskFault::Publish,
             mqtt::publish_loop(&gauges, &network.mqtt, PUBLISH_INTERVAL),
         ),
-        tasks::wifi_monitor(&mut network.wifi),
+        tasks::until_error(wifi::monitor(&mut network.wifi)),
     ]);
 
     // Normally, the code just loops, and nothing reaches beyond here.
