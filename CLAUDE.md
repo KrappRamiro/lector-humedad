@@ -245,6 +245,9 @@ asking.
   `~/dev/krappvim` and verify the cause. Don't offer a guess.
 - When switching WiFi networks in `cfg.toml`, comment out the previous
   network (`ssid`, password, `mqtt_host`) instead of deleting it.
+- A design for shared code must hold for several gauges per device, of different kinds, and for future devices, not only for this board's one moisture sensor: check channel sizes, flash wear and capacity per gauge.
+  The user had to point this out in the store-and-forward design.
+- A datasheet PDF that a web fetch returns as binary can be read with `nix shell nixpkgs#poppler-utils -c pdftotext -layout`; cite its version, page and table.
 - Teaching rules live only in the Mentor style. A plan header or a task
   section that repeats them drifts and contradicts it: keep plans to what to
   build.
