@@ -199,12 +199,11 @@ The doctest and host tests in `payload.rs` change with it, and its docs say that
 - Segment files `/store/seg-NNNNNNNN.log`, numbered from a counter, 256 records each.
   The store opens the newest one in append mode, and starts a new one when it holds 256 records.
 - One text line per entry, so a dump of the partition can be read by eye:
-  - `R <boot> <seq> <raw_ts> <name> <value>`: a reading.
+  - `R <boot> <seq> <final> <raw_ts> <name> <value>`: a reading.
+    `<final>` is `1` when `raw_ts` is already the final `ts` (section 7) and `0` when it is provisional.
     `<raw_ts>` is the `ts` the sensor gave, in seconds.
     `<value>` is `i42` or `b1`, one letter per `Value` variant, matched without a `_` arm so a new variant fails to compile in the parser.
-  - `F <boot> <seq>`: the reading `(boot, seq)` was taken after its boot's SNTP sync, so its `raw_ts` is final.
-    Written right after its `R` line, in the same sync.
-  - `A <boot> <offset>`: the anchor of `boot`, written once when that boot's clock syncs: `ts = raw_ts + offset` for every reading of `boot` without an `F` line.
+  - `A <boot> <offset>`: the anchor of `boot`, written once when that boot's clock syncs: `ts = raw_ts + offset` for every provisional reading of `boot`.
   - `C <boot> <prev_boot>`: `boot` started with a Core Reset, so `prev_boot`'s clock continued into it (section 7).
 - `/store/cursor` holds the position, in journal order, before which every reading is acknowledged.
 - A line that fails to parse (a write cut by a power loss before its sync) is skipped with a `warn`.
@@ -271,16 +270,17 @@ The design covers that as follows:
 - Until **this boot's** SNTP sync, every reading is provisional, even when the clock survived the reset and looks valid.
   This covers the RC drift above: the anchor corrects it.
 - `sntp::start` passes a callback (`EspSntp::new_with_callback`) that raises a signal for the store.
-  On the signal, the store computes `offset = now_wall - (raw_at_mount + (Instant::now() - instant_at_mount))`, in seconds, writes `A <boot> <offset>` and syncs it.
+  SNTP resyncs every hour (`CONFIG_LWIP_SNTP_UPDATE_DELAY=3600000`), so only the first signal of a boot writes an anchor.
+  On that signal, the store computes `offset = now_wall - (raw_at_mount + (Instant::now() - instant_at_mount))`, in seconds, writes `A <boot> <offset>` and syncs it.
   `raw_at_mount + elapsed` is what the pre-sync clock would read now, so `offset` is exactly the jump the sync made.
-- A reading is final, and gets an `F` line, when it is appended after the anchor and its `raw_ts >= MIN_VALID_TS`.
+- A reading is final (`<final> = 1`) when it is appended after the anchor and its `raw_ts >= MIN_VALID_TS`.
   `fak_core::journal::MIN_VALID_TS = 1_796_083_200` (2026-12-01T00:00:00Z).
   The second condition catches a reading sampled before the sync and appended after it, which still carries the pre-sync clock; it is fixed with the anchor like the others.
   A reading sampled less than 100 ms before a sync that moved the clock only by the RC error is taken as final; its error is that small jump.
 - At mount, if the reset reason says the RTC continued, the store writes `C <boot> <prev_boot>`.
   Those reasons are `Software`, `Panic`, `TaskWatchdog`, `InterruptWatchdog`, `DeepSleep`, `USBPeripheral`, `JTAG` and `PowerGlitch` (Core or CPU Resets in TRM Table 6.1-1).
   Every other reason, `Watchdog` included (it maps both a core and a system RTC watchdog reset), means the RTC may have been reset.
-- Fixing a reading of boot `b` with no `F` line:
+- Fixing a provisional reading of boot `b`:
   - if `A b` exists, `ts = raw_ts + offset(b)`, exact;
   - else if `C b+next` exists for the boot that followed `b`, `b` takes the offset of that boot, recursively along the chain.
     The error is the RC drift over the uptime between the reading and the end of `b`, the same error the surviving clock had;
@@ -353,10 +353,11 @@ impl StoreHandle {
 
 - `wifi::connect` starts the driver, reads the MAC (needed for the device ID), starts one association attempt and returns without waiting.
   `E-17`, `E-18` and `E-19` are no longer produced at boot.
-- `wifi::monitor` never returns `LinkDown`.
+- `wifi::monitor` never returns `LinkDown`; if its task ever ends, that is a bug with its own code, `TaskFault::WifiMonitor` (`E-83`).
   It keeps reconnecting with a back-off from 5 s up to 60 s, and `WifiLinkMonitor` loses its `Restart` action.
 - `sntp::start` starts the client with the sync callback (section 7) and returns at once.
 - `mqtt::start` starts the client and returns; nothing calls `wait_connected` during boot.
+- `online` can go out before the first sync of a boot; until then its `ts` is `0`, and the MQTT thread publishes `online` again right after the first sync.
   esp-mqtt reconnects on its own.
 - The device must still tell a person, without USB, that a link is down (rule in `CLAUDE.md`).
   A new `fak_core::health::Health` (atomics, shared by the WiFi task, the SNTP callback and the MQTT callback) records since when each link has been down.
@@ -387,12 +388,13 @@ These failures restart the device like every other `E-` code today (`restart::fa
 ### Host (`cargo test-core`)
 
 - `journal`: line format round trip for every entry type and `Value` variant; a truncated last line is skipped; the cursor moves only over acknowledged readings in journal order; segments are deleted only when fully acknowledged; the 75 % rule deletes the oldest segment and counts its unsent readings.
-- Time: a final reading keeps `raw_ts`; an anchor fixes every provisional reading of its boot and none of another; a `C` chain carries the offset back across several boots; a broken chain drops exactly the readings before the break and counts them; a reading with `raw_ts < MIN_VALID_TS` appended after the anchor is fixed, not final; `ResetReason` to "RTC continued" mapping.
+- Time: a final reading keeps `raw_ts`; an anchor fixes every provisional reading of its boot and none of another; a `C` chain carries the offset back across several boots; a broken chain drops exactly the readings before the break and counts them; a reading with `raw_ts < MIN_VALID_TS` appended after the anchor is fixed, not final.
+- The `ResetReason` mapping is an exhaustive `match` in `fak-esp::store` with no `_` arm, so a new esp-idf-hal variant fails to compile; it has no host test.
 - `payload::reading` with `boot` and `seq`, and `payload::online` with the counters.
 - `health`: which code is shown for each combination, and the 5-minute threshold.
 - `wifi_link`: no `Restart`, back-off capped at 60 s.
 
-The journal logic takes a small trait for the files (`append_line`, `read_lines`, `delete`, `write_cursor`), so the host tests run it against an in-memory fake, and only `fak-esp::store` touches `std::fs` and NVS.
+The journal logic takes a small trait for the files (`JournalFiles`, defined in the plan, Task 4), so the host tests run it against an in-memory fake, and only `fak-esp::store` touches `std::fs` and NVS.
 
 ### On the board
 
