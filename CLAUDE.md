@@ -195,6 +195,8 @@ asking.
 - The nightly is pinned by date in `devenv.nix` (`toolchainOf`), because `build-std` compiles std from the nightly's sources against the `libc` version std locks.
   A nightly can break the espidf std with no change here (`no field st_atime on type &libc::stat`, rust-lang/rust#164555).
   `devenv update` doesn't move the nightly: change the date and sha256 by hand, and only after the gate passes on the new one.
+- espflash flashes its own default partition table (app takes the whole flash) unless it gets `--partition-table`, and esp-idf-sys says not to set `CONFIG_PARTITION_TABLE_CUSTOM*` in `sdkconfig.defaults` (its README, "custom partitions.csv").
+  A custom table goes only in the espflash runner flag.
 - `devenv test` needs a `cfg.toml`, and the machine may have none: write the made-up one from `.github/workflows/rust_ci.yml`, run the gate, then delete it.
 
 ### Debugging on the device
