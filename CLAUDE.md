@@ -25,6 +25,8 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   A device lists the names it accepts in `network::Config::commands` and reads them with `MqttHandle::receive_command`.
 - Future devices go in this workspace, one binary crate each.
   `lector-humedad` stays the root package for now.
+- The project uses `std` and won't move to `no_std`.
+  Typed errors use `thiserror` with default features; don't hand-write `Display` and `Error` impls.
 - Error codes: the table lives only in `fak-core/src/fault.rs`.
   A new failure that stops the device gets its own code in its area's free range.
   Each code also has a row in `docs/error-codes.md` (meaning, when, what to check); a host test fails if one is missing.
@@ -61,6 +63,11 @@ but is rusty, and is relearning embedded and ESP32 concepts.
 - When the next step is clear and reversible (edit `cfg.toml`, build, flash,
   read the serial log, find the LAN IP), do it. Ask only before actions that
   need the user's `sudo` or that are destructive.
+- The device runs unattended, with no USB cable and nobody reading the serial log.
+  Judge every failure path (an `Err`, a panic, a C crash, the watchdog, a brownout) by how the user finds out without USB: a code on the display, an MQTT message, or state that survives the reboot (for example `ResetReason` read at boot).
+  Logs help, but they are never the only channel.
+- Call the board a "device", never a "station", in code, docs, lessons, specs and plans.
+  The only exception is the WiFi term (STA mode, `WifiDeviceId::Sta`, station MAC).
 
 ## Configuration checks belong in `build.rs`
 
@@ -158,6 +165,8 @@ asking.
   Run host tests with `cargo test-core`, and host clippy with `--target x86_64-unknown-linux-gnu`.
 - The gate does not fail on pedantic clippy warnings.
   Run `devenv shell clippy-pedantic` before committing and check it prints no warnings.
+- After changing `ESP_IDF_VERSION`, the build reuses the same esp-idf-sys dir, and the bootloader CMake cache still points to the old ESP-IDF tree.
+  Fix: `cargo clean -p esp-idf-sys`, and again with `--release` for the release profile.
 - Editing `package.metadata.esp-idf-sys` doesn't rerun the ESP-IDF build,
   because no `esp-idf-sys` rerun rule tracks `Cargo.toml`. Fix:
   `touch sdkconfig.defaults`, rebuild debug and release, and check
@@ -237,3 +246,14 @@ asking.
 - Teaching rules live only in the Mentor style. A plan header or a task
   section that repeats them drifts and contradicts it: keep plans to what to
   build.
+- Mention a pending board test once, record it in the plan or the commit message, and move on.
+  Don't repeat it or use it to push back on the next piece of work: the user runs it when they can.
+- Review per stage.
+  Design: an independent agent reviews the spec, each finding goes through `superpowers:receiving-code-review` (push back on wrong ones), then `superpowers:writing-plans`.
+  Implementation, after each step the user writes: the gate, `clippy-pedantic` as a lesson, then `/code-review` on the diff.
+  The user wants reviews to catch antipatterns, confusing names, logic and type errors, and non-idiomatic Rust.
+- Reviews don't flag these deliberate choices:
+  the `// --- //` separators (`src/main.rs`, `fak-core/src/readout.rs`);
+  TODOs for future work (suggest `//` over `///` only, so rustdoc doesn't publish them);
+  the `FIXTURE_` prefix for test data (not `TEST_`, which reads as a verb);
+  and plan steps the user skips because they only prove something trivial (mark them "(skipped)" and don't insist).

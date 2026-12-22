@@ -5,6 +5,12 @@
 //! There is no other executor, so a task that blocks instead of awaiting stops all of them.
 //! A task that ends is a fault, so the device then restarts with [`restart::fail`](crate::restart::fail).
 //!
+//! The project doesn't use `embassy_executor`.
+//! Its task functions can't be generic, and each GPIO pin has its own ADC channel type, so every sensor pin would need a copy of its task.
+//! Boxing each future into one array lets differently typed tasks share `select_array`, and `block_on` lets them borrow from the stack instead of needing `'static`.
+//! `select_array` (not `join_array`) makes a task that ends visible at once.
+//! Only a set of tasks that changes at runtime would justify another design, such as `FuturesUnordered` from the `futures` crate.
+//!
 //! ```no_run
 //! # use fak_core::fault::TaskFault;
 //! # use fak_esp::{restart, tasks};
