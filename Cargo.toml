@@ -8,28 +8,31 @@ repository.workspace = true
 publish.workspace = true
 resolver = "2"
 
-[[package.metadata.esp-idf-sys.extra_components]]
-remote_component = { name = "espressif/mqtt", version = "1.1.0" }
+# --- workspace --- #
 
 [workspace]
 members = [
   "fak-core",
-]  # Lista de crates que son miembros de este proyecto. La ruta tiene que ser relativa a la raiz.
+  "fak-esp",
+]  # The crates that are members of this project. Paths must be relative to the root.
 
 [workspace.package]
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/KrappRamiro/lector-humedad"
-publish = false  # firmware del dispositivo, no se publica en crates.io
+publish = false  # device firmware, not published to crates.io
 
 [workspace.dependencies]
+anyhow = "1.0"
 embassy-futures = "0.1.2"
 embassy-sync = "0.8.0"
 embassy-time = "0.5"
 esp-idf-svc = "0.54"
 log = "0.4"
 thiserror = "2.0.21"
-tm1637-embedded-hal = "0.5.3"
+# `ack` makes `init` fail when the display doesn't answer, so a missing display gives E-42 instead of a dark screen.
+# It needs DIO as an open-drain pin with a pull-up (`fak-esp/src/display/tm1637.rs`).
+tm1637-embedded-hal = { version = "0.5.3", features = ["ack"] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
@@ -39,15 +42,16 @@ undocumented_unsafe_blocks = "warn"
 # `_` drops the value at once, which stops the client. Use a named binding
 # (`let _sntp = ...`) to keep it, or `drop(value);` to drop it on purpose.
 let_underscore_drop = "warn"
+missing_docs = "warn"
+
+# --- --- --- #
 
 [[bin]]
 harness = false  # do not use the built-in cargo test harness -> resolve rust-analyzer errors
 name = "lector-humedad"
 
 [dependencies]
-anyhow = "1.0"
-embassy-futures.workspace = true
-embassy-sync.workspace = true
+anyhow.workspace = true
 # Remove `generic-queue-8` if you plan to use `embassy-time` WITH `embassy-executor`
 embassy-time = {
   workspace = true,
@@ -57,14 +61,21 @@ esp-idf-svc = {
   workspace = true,
   features = ["critical-section", "embassy-time-driver"],
 }
+log.workspace = true
+
+# ---
 fak-core = {
   path = "fak-core",
 }
-log.workspace = true
-tm1637-embedded-hal.workspace = true
+fak-esp = {
+  path = "fak-esp",
+  features = ["tm1637", "moisture", "buzzer"],
+}
+# ---
 
 [build-dependencies]
 embuild = "0.33"
+# fak-core provides fak_core::host::is_bare_host, which build.rs uses, so it is imported here.
 fak-core = {
   path = "fak-core",
 }
@@ -83,3 +94,9 @@ debug = true  # Symbols are nice, and they don't increase the size on Flash
 
 [profile.release]
 opt-level = "s"
+
+# Until JadKHaddad/tm1637#34 is merged and released, `ack` reads the driver's own low level on DIO and never fails.
+# This takes the fix from the PR branch, pinned to a commit.
+# When a release includes it, remove this section and raise the version above.
+[patch.crates-io]
+tm1637-embedded-hal = { git = "https://github.com/KrappRamiro/tm1637", rev = "b67188f87334e6fe7643727d0447d60483baaf48" }

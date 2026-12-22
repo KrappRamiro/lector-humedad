@@ -1,3 +1,26 @@
+//! The JSON bodies the device publishes over MQTT.
+//!
+//! [`online`] goes to the availability topic after the device connects, and the broker publishes [`OFFLINE`] there if the device drops.
+//! [`reading`] goes to a gauge's `readings/<name>` topic.
+//! Every `ts` is Unix seconds.
+//!
+//! ```
+//! use fak_core::gauge::{Reading, Value};
+//! use fak_core::payload;
+//!
+//! assert_eq!(
+//!     payload::online(1_700_000_000),
+//!     r#"{ "state": "online", "ts": 1700000000 }"#
+//! );
+//! assert_eq!(payload::OFFLINE, r#"{ "state": "offline" }"#);
+//!
+//! let reading = Reading { value: Value::Integer(42), ts: 1_700_000_000 };
+//! assert_eq!(
+//!     payload::reading(&reading),
+//!     r#"{ "value": 42, "ts": 1700000000 }"#
+//! );
+//! ```
+
 use crate::gauge::{Reading, Value};
 
 /// Last Will payload, published by the broker when the device disconnects abruptly without saying goodbye.
@@ -8,8 +31,8 @@ pub const OFFLINE: &str = r#"{ "state": "offline" }"#;
 /// `ts` is a timestamp in Unix seconds
 #[must_use]
 pub fn online(ts: u64) -> String {
-    // donde {var} se usaria para mostrar el valor de la variable,
-    // usar `{{  }}` se usa para escapar los {}, escribiendo literalmente `{ }`
+    // Here `{ts}` is replaced by the value of the variable `ts`.
+    // Writing `{{  }}` escapes the braces, so the output has a literal `{ }`.
     format!(r#"{{ "state": "online", "ts": {ts} }}"#)
 }
 
@@ -19,9 +42,9 @@ pub fn reading(reading: &Reading) -> String {
     let value = match reading.value {
         Value::Integer(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
-        // ni se te ocurra poner _ =>
-        // si haces esa huevada, el dia que agregues otro tipo de dato para Value::
-        // te lo vas a estar morfando como un campeon.
+        // Do not add a `_ =>` arm.
+        // If you add one, the day you add another data type to `Value` the compiler will not warn you.
+        // You will pay for it then.
     };
     format!(r#"{{ "value": {value}, "ts": {} }}"#, reading.ts)
 }

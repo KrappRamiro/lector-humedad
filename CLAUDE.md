@@ -4,6 +4,39 @@ An ESP32-C3 device that reads soil moisture, shows it on a 7-segment display
 and publishes it over MQTT. This is a learning project: the user knows Rust
 but is rusty, and is relearning embedded and ESP32 concepts.
 
+## Layout
+
+- `src/` holds only `main.rs` and `config.rs` (plus `build.rs` at the root).
+  Reusable firmware code is in the `fak-esp` crate, and pure logic with host tests is in `fak-core`.
+- `fak-esp` features: `tm1637` (display driver), `moisture` (sensor) and `buzzer` (active or passive buzzer).
+  Outside `fak_esp::boot`, the library never restarts the device and never takes a peripheral singleton.
+  `boot` runs the shared boot steps for `main.rs` (`start`, `screen`, `debug_targets`, `network`); the buzzer and the display are built in `main.rs` and passed in.
+  Elsewhere `main.rs` decides, with `restart::fail` (shows the code, sounds it in Morse, then restarts), `restart::fail_sounding` (buzzer up, display not yet) or `restart::fail_early` (before the buzzer is up).
+  These take an error implementing `fak_core::fault::HasFault`, which every public `fak-esp` error does.
+  Each has a `_with_code` form (`restart::fail_with_code`) that takes the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
+  `fak-esp` uses anyhow only to carry the reason of a restart; public functions return typed `thiserror` errors, and only `tasks::TaskExit` converts into an `anyhow::Error`.
+  A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
+- `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
+- `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::wifi_monitor`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
+- A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.
+- The device ID never changes, so `fak_core::topics::Topics` owns it and builds every topic (`topics.availability()`, `reading(name)`, `command(name)`), and `parse_command(topic)` reads one back.
+  `network::setup` builds it from the MAC and keeps it in `Network::topics`. Build topics through `Topics`; don't format `fak/v1/devices/...` strings by hand.
+- MQTT commands arrive on `fak/v1/devices/{device_id}/commands/{name}`.
+  A device lists the names it accepts in `network::Config::commands` and reads them with `MqttHandle::receive_command`.
+- Future devices go in this workspace, one binary crate each.
+  `lector-humedad` stays the root package for now.
+- Error codes: the table lives only in `fak-core/src/fault.rs`.
+  A new failure that stops the device gets its own code in its area's free range.
+  Each code also has a row in `docs/error-codes.md` (meaning, when, what to check); a host test fails if one is missing.
+  Codes are two hex digits (`E-1B`), and each area takes whole blocks of 16.
+  Reusable hardware and tasks belong in `fak-esp` or `fak-core` and get shared codes.
+  `DeviceFault`, `E-F0` to `E-FF`, is only for logic that lives in one device's `main.rs`.
+  Hardware takes `E-40` to `E-7F`, tasks `E-80` to `E-8F`, and `E-90` to `E-EF` is not yet defined.
+  `E-00` is reserved for a future error.
+- Log targets of moved modules start with `fak_esp::`. `fak_esp::logging::MODULES` lists every module except `fak_esp::moisture`, which the binary opts into through `DEBUG_TARGETS`.
+  The binary's own targets are in `DEBUG_TARGETS` in `src/main.rs`.
+  Levels are set after the display init, so log lines before it print only warnings and errors.
+
 ## Which document decides
 
 1. The user's message in this session.
@@ -56,6 +89,8 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
 - GPIO8 and GPIO9 are silkscreened SDA and SCL. This project uses no I2C.
 - SPI: MISO=GPIO5, MOSI=GPIO6, SS=GPIO7, SCK=GPIO4. UART: RX=GPIO20,
   TX=GPIO21.
+- In use: GPIO0 (moisture sensor), GPIO5 and GPIO6 (TM1637 CLK and DIO),
+  GPIO10 (buzzer).
 
 ## Components
 
@@ -66,8 +101,23 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
      attenuation (about 0 to 3.6 V).
    - Calibrate each unit by reading dry and wet values. Never hardcode a
      moisture threshold.
+   - Code: `fak-esp/src/moisture.rs`.
 2. **TM1637 4-digit 7-segment display.** TM1637 uses its own 2-wire CLK/DIO
    protocol. It is not I2C: don't use the I2C driver.
+   - Code: `fak-esp/src/display/tm1637.rs`.
+
+3. **Buzzer**, on GPIO10. It sounds the fault code in Morse before a restart.
+   - `main.rs` builds the kind that is wired: `PassiveBuzzer` (this board)
+     or `ActiveBuzzer`. The other line stays commented.
+   - Active buzzer (own oscillator, sounds with DC): GPIO10 to `+`, GND to
+     `-`. The pin drives it high while it sounds.
+   - Passive buzzer (bare piezo, needs a wave): GPIO10 to one terminal, GND
+     to the other. LEDC sends a 2700 Hz square wave
+     (`buzzer::PASSIVE_FREQUENCY_HZ`, tune it to the buzzer).
+   - GPIO10 drives about 20 mA by default (ESP32-C3 datasheet, section
+     2.2). A buzzer that draws more needs a transistor between the pin and
+     the buzzer.
+   - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`.
 
 ## Local MQTT broker
 
@@ -102,20 +152,82 @@ asking.
 
 ## Traps and practices
 
+### Build and manifests
+
+- `cargo test` fails to link (`ldproxy`) even inside `fak-core/`, because `.cargo/config.toml` sets the ESP target for the whole workspace.
+  Run host tests with `cargo test-core`, and host clippy with `--target x86_64-unknown-linux-gnu`.
+- The gate does not fail on pedantic clippy warnings.
+  Run `devenv shell clippy-pedantic` before committing and check it prints no warnings.
+- Editing `package.metadata.esp-idf-sys` doesn't rerun the ESP-IDF build,
+  because no `esp-idf-sys` rerun rule tracks `Cargo.toml`. Fix:
+  `touch sdkconfig.defaults`, rebuild debug and release, and check
+  `*/out/main/idf_component.yml` (not `managed_components`).
+- The `espressif/mqtt` metadata must be in exactly one manifest
+  (`fak-esp/Cargo.toml`), and that crate must be a direct dependency of the
+  root package.
+- A library's `cargo::rustc-link-arg` doesn't reach the binary. Fix: the
+  binary keeps `esp-idf-svc` as a direct dependency and its
+  `embuild::espidf::sysenv::output()` call in `build.rs`.
+- The gate never compiles the `fak-esp` doctests (`no_run`): clippy skips doctests and `cargo test-core` covers only fak-core.
+  After a change to a public `fak-esp` signature, run `cargo test --doc -p fak-esp --all-features`, which compiles it for the ESP target.
+  Every `fak-esp` doctest must be `no_run`: a plain one fails to link (`Cannot locate argument '--ldproxy-linker <linker>'`), because rustdoc links it for the ESP target without the binary's linker setup.
+- The gate doesn't build the docs, so a broken intra-doc link survives it.
+  A doc link to a feature-gated module (`moisture`, `buzzer`) or to a private item warns only in some builds.
+  A function named like a module in scope (`boot::network`) makes an ambiguous link that fails the doc build: write it as ``[`network`](fn@network)``.
+  After editing `fak-esp` docs, run `RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps` with `--all-features` and with `--no-default-features`.
+- `--all-features` hides a broken no-feature build of `fak-esp`. The gate
+  runs a second clippy with `-p fak-esp --no-default-features`.
+- An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
+  after a forced rerun (`touch sdkconfig.defaults`) is not a stale file:
+  esp-idf-sys rewrites it only when its contents change and deletes it
+  when no `extra_components` entry is found. Check the contents, not the
+  date. Old `esp-idf-sys/<hash>` dirs also linger; the one whose `out/`
+  has new files is the active one.
+- The nightly is pinned by date in `devenv.nix` (`toolchainOf`), because `build-std` compiles std from the nightly's sources against the `libc` version std locks.
+  A nightly can break the espidf std with no change here (`no field st_atime on type &libc::stat`, rust-lang/rust#164555).
+  `devenv update` doesn't move the nightly: change the date and sha256 by hand, and only after the gate passes on the new one.
+- `devenv test` needs a `cfg.toml`, and the machine may have none: write the made-up one from `.github/workflows/rust_ci.yml`, run the gate, then delete it.
+
 ### Debugging on the device
 
-- `run()` in `main.rs` starts the TM1637 before the network, so a WiFi,
-  SNTP or MQTT failure shows `E-01`, `E-02` or `E-03`. A dark display means
-  a failure before or during display init, or wiring or power. For the
-  cause, read the serial log: `espflash reset -p /dev/ttyACM1`, then
-  `cat /dev/ttyACM1` with a `timeout`.
+- `main()` in `main.rs` sets up the buzzer, then the TM1637, right after
+  taking the peripherals, so almost every failure shows its `E-` code
+  (table in `fak-core/src/fault.rs`) and sounds it in Morse, three times.
+  `E-40` to `E-42` (the display itself) only sound. `E-02` (taking the
+  peripherals) and `E-50` to `E-52` (the buzzer) can only be logged, so a
+  dark and silent board means one of those, or wiring or power.
+  On the display, `b` and `d` stand for the hex digits B and D. For the cause, read the serial log:
+  `espflash reset -p /dev/ttyACMn`, then `cat /dev/ttyACMn` with a
+  `timeout`. The port number changes between sessions (`ttyACM0` or
+  `ttyACM1`): check `/dev` first. Run the reset before starting `cat`:
+  while `cat` holds the port, `espflash reset` hangs.
+  Right after `espflash flash`, the first reset and `cat` can capture only the bootloader lines (about 500 bytes).
+  Check the log size and run the reset and `cat` again.
+- A disconnected TM1637 fails `init` with `Ack` (`E-42`), because the driver's `ack` feature is on and DIO is open-drain with a pull-up.
+  In 0.5.3 `ack` reads the driver's own low on DIO and never fails, so the root `Cargo.toml` patches in the fix of JadKHaddad/tm1637#34 until it is released.
+  To test a missing display without touching wires, pass a free GPIO (GPIO7) as DIO.
 - `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash
   without it.
 - MQTT `select() timeout` while the broker answers on the PC means the PC
   firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
+- To test a failure with a broken `cfg.toml` value, keep the value inside
+  the `build.rs` rules (SSID at most 32 bytes: prefix one character). A
+  rejected value fails the build, and a flash right after it writes the
+  previous binary, so the board shows a normal boot. Check that the build
+  passed before flashing.
+- A log line from the main task can reach the serial port many seconds after its timestamp (stdout buffering), while the MQTT thread's lines show at once.
+  A short capture after a trigger (a `mosquitto_pub`) misses it: keep reading for a minute before calling it missing.
+- Read at least 75 s of serial log for a setup failure test. The first
+  WiFi association attempt often times out after 19 s, and SNTP and MQTT
+  each wait 30 s, so a shorter window ends before the `E-` line.
 
 ### Working style
 
+- A fact about a module or component (pull-ups on a board, a buzzer's resonance) needs a source, like the API claims in Work rules.
+  Without one, leave it out of docs, comments and upstream issues; cite the data sheet with version, page and section.
+- When a check finds something to fix in code or docs, fix it in the same session.
+  Don't defer it to a later request; only replies posted to GitHub wait for the user.
+- When a constraint in a request needs new support code (a "no anyhow in fak-esp" rule once led to a 200-line cause-chain printer to save 6 lines in `main.rs`), state the cost against the gain and ask before writing it.
 - When a change moves existing code, keep every error path: an `?` replaced
   by `if let Ok` drops the error silently. Compare each `?` before and after.
 - When a problem may come from the editor, read its config in

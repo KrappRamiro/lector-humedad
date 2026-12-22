@@ -689,6 +689,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fak-esp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "esp-idf-svc",
+ "fak-core",
+ "log",
+ "thiserror 2.0.21",
+ "tm1637-embedded-hal",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -980,15 +995,13 @@ name = "lector-humedad"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "embassy-futures",
- "embassy-sync",
  "embassy-time",
  "embuild",
  "esp-idf-svc",
  "fak-core",
+ "fak-esp",
  "log",
  "serde",
- "tm1637-embedded-hal",
  "toml 1.2.1+spec-1.1.0",
 ]
 
@@ -1505,8 +1518,7 @@ dependencies = [
 [[package]]
 name = "tm1637-embedded-hal"
 version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b641ef101ebddd4ea9747cfa9125a51bacc6d2306c734a0f05acc2f5a15072d"
+source = "git+https://github.com/KrappRamiro/tm1637?rev=b67188f87334e6fe7643727d0447d60483baaf48#b67188f87334e6fe7643727d0447d60483baaf48"
 dependencies = [
  "auto_enums",
  "duplicate",

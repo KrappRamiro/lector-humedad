@@ -31,9 +31,15 @@
   ...
 }:
 let
-  # Tell fenix to grab the latest nightly compiler
-  # and include rust-src (needed for the ESP32) and various rust tools
-  rustToolchain = inputs.fenix.packages.${pkgs.stdenv.system}.latest.withComponents [
+  # A nightly pinned by date, with rust-src (needed for the ESP32) and various rust tools.
+  # Nightlies from libc 0.2.191 on (rust-lang/rust#163732) don't build std for espidf: rust-lang/rust#164555.
+  # Move the date forward only once a newer nightly passes the gate.
+  # To get the sha256 of a new date: nix store prefetch-file https://static.rust-lang.org/dist/<date>/channel-rust-nightly.toml
+  rustToolchain = (inputs.fenix.packages.${pkgs.stdenv.system}.toolchainOf {
+    channel = "nightly";
+    date = "2026-09-15";
+    sha256 = "sha256-8MG8lN1cI85KWqQFobgRiIBeKAFYnJ9EmEs7WrF9ITY=";
+  }).withComponents [
     "cargo"
     "rustc"
     "rust-src"
@@ -114,6 +120,7 @@ in
     cargo fmt --all -- --check
     cargo test-core --locked
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo clippy -p fak-esp --no-default-features --locked -- -D warnings
     cargo build --release --locked
   '';
 

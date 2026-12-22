@@ -1,6 +1,6 @@
-// build.rs runs on the machine that builds the code, before the firmware is compiled.
-// It is the only reader of cfg.toml: it checks the file and hands each value to the
-// compiler as an environment variable, which src/config.rs reads with env!().
+//! build.rs runs on the machine that builds the code, before the firmware is compiled.
+//! It is the only reader of cfg.toml: it checks the file and hands each value to the
+//! compiler as an environment variable, which src/config.rs reads with env!().
 
 use fak_core::host::is_bare_host;
 use serde::Deserialize;
