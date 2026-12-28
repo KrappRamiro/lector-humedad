@@ -270,7 +270,7 @@ mod tests {
             commands.map(CommandNames::names),
             Some(&["ping", "relay-on"][..])
         );
-        assert!(CommandNames::NONE.names().is_empty());
+        assert_eq!(CommandNames::NONE.names(), [""; 0]);
     }
 
     #[test]

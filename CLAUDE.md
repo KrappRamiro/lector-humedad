@@ -22,7 +22,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
 - The device ID never changes, so `fak_core::topics::Topics` owns it and builds every topic (`topics.availability()`, `reading(name)`, `command(name)`), and `parse_command(topic)` reads one back.
   `network::setup` builds it from the MAC and keeps it in `Network::topics`. Build topics through `Topics`; don't format `fak/v1/devices/...` strings by hand.
 - MQTT commands arrive on `fak/v1/devices/{device_id}/commands/{name}`.
-  A device lists the names it accepts in `network::Config::commands` and reads them with `MqttHandle::receive_command`.
+  A device lists the names it accepts in `network::Config::commands`, a `CommandNames` built in a `const` so an invalid name fails the build, and reads them with `MqttHandle::receive_command`.
 - Future devices go in this workspace, one binary crate each.
   `lector-humedad` stays the root package for now.
 - The project uses `std` and won't move to `no_std`.
