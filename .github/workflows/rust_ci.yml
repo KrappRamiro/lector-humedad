@@ -26,8 +26,12 @@ jobs:
         uses: cachix/cachix-action@v16
         with:
           name: devenv
+      # The nixpkgs revision comes from devenv.lock, so a broken devenv in nixpkgs-unstable can't fail the CI.
+      # `devenv update` moves it.
       - name: Install devenv.sh
-        run: nix profile add nixpkgs#devenv
+        run: |
+          rev=$(jq -er '.nodes["nixpkgs-src"].locked.rev' devenv.lock)
+          nix profile add "github:NixOS/nixpkgs/$rev#devenv"
       - name: Write a made-up cfg.toml
         run: |
           cat > cfg.toml <<'EOF'
