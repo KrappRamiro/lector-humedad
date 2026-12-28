@@ -241,6 +241,8 @@ asking.
 - When a constraint in a request needs new support code (a "no anyhow in fak-esp" rule once led to a 200-line cause-chain printer to save 6 lines in `main.rs`), state the cost against the gain and ask before writing it.
 - When a change moves existing code, keep every error path: an `?` replaced
   by `if let Ok` drops the error silently. Compare each `?` before and after.
+- After a squash merge, a branch that started from the merged branch shows false conflicts with `main` (nearly every file, many `add/add`).
+  Move it with `git rebase --onto main <its old base> <branch>`, and preview with `git merge-tree --write-tree --merge-base=<its old base> main <branch>`.
 - When a problem may come from the editor, read its config in
   `~/dev/krappvim` and verify the cause. Don't offer a guess.
 - When switching WiFi networks in `cfg.toml`, comment out the previous
