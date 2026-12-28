@@ -69,20 +69,21 @@ but is rusty, and is relearning embedded and ESP32 concepts.
 - Call the board a "device", never a "station", in code, docs, lessons, specs and plans.
   The only exception is the WiFi term (STA mode, `WifiDeviceId::Sta`, station MAC).
 
-## Configuration checks belong in `build.rs`
+## Configuration checks fail the build
 
 The device runs unattended, without USB. A bad `cfg.toml` value that fails
 only at runtime makes it restart in a loop in the field. So every rule a
-`cfg.toml` value must follow is an `assert!` in `build.rs`. Examples: not
+`cfg.toml` value must follow is in `fak_core::cfg`, which has host tests, and
+`build.rs` calls it. A build script can't have tests. Examples: not
 empty, not the placeholder, SSID at most 32 bytes, WPA2 password 8 to 63
 characters.
 
 - Keep the runtime conversion (for example `try_into()` with
   `.context(...)`) when the types need it, as a safety net.
-- A new `cfg.toml` key, or a new limit on an existing key, gets its check in
-  `build.rs` in the same change.
-- Messages state the rule: "cfg.toml: \`key\` can't ..." or
-  "cfg.toml: \`key\` must ...".
+- A new `cfg.toml` key, or a new limit on an existing key, gets its rule and
+  its test in `fak-core/src/cfg.rs` in the same change.
+- Messages state the rule: "\`key\` can't ..." or "\`key\` must ...".
+  `build.rs` adds the "cfg.toml: " prefix.
 
 ## Hardware
 
@@ -163,8 +164,8 @@ asking.
 
 - `cargo test` fails to link (`ldproxy`) even inside `fak-core/`, because `.cargo/config.toml` sets the ESP target for the whole workspace.
   Run host tests with `cargo test-core`, and host clippy with `--target x86_64-unknown-linux-gnu`.
-- The gate does not fail on pedantic clippy warnings.
-  Run `devenv shell clippy-pedantic` before committing and check it prints no warnings.
+- The pedantic clippy lints are on in the root `Cargo.toml`, and the gate fails on them.
+  When one is wrong for a case, use `#[expect(clippy::name, reason = "...")]` on that item.
 - After changing `ESP_IDF_VERSION`, the build reuses the same esp-idf-sys dir, and the bootloader CMake cache still points to the old ESP-IDF tree.
   Fix: `cargo clean -p esp-idf-sys`, and again with `--release` for the release profile.
 - Editing `package.metadata.esp-idf-sys` doesn't rerun the ESP-IDF build,
@@ -178,7 +179,7 @@ asking.
   binary keeps `esp-idf-svc` as a direct dependency and its
   `embuild::espidf::sysenv::output()` call in `build.rs`.
 - The gate is `enterTest` in `devenv.nix`, and CI runs that same script.
-  Add a new check there, not as a "run X by hand" note here. The one exception is `clippy-pedantic`, which is advice by choice.
+  Add a new check there, not as a "run X by hand" note here.
   It once skipped the `fak-esp` doctests and the docs, and a branch with two broken examples passed as good.
   Every `fak-esp` doctest must be `no_run`: a plain one fails to link (`Cannot locate argument '--ldproxy-linker <linker>'`), because rustdoc links it for the ESP target without the binary's linker setup.
 - A doc link to a feature-gated module (`moisture`, `buzzer`) or to a private item warns only in some builds.
@@ -222,7 +223,7 @@ asking.
 - MQTT `select() timeout` while the broker answers on the PC means the PC
   firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
 - To test a failure with a broken `cfg.toml` value, keep the value inside
-  the `build.rs` rules (SSID at most 32 bytes: prefix one character). A
+  the `fak_core::cfg` rules (SSID at most 32 bytes: prefix one character). A
   rejected value fails the build, and a flash right after it writes the
   previous binary, so the board shows a normal boot. Check that the build
   passed before flashing.
@@ -257,7 +258,7 @@ asking.
   Don't repeat it or use it to push back on the next piece of work: the user runs it when they can.
 - Review per stage.
   Design: an independent agent reviews the spec, each finding goes through `superpowers:receiving-code-review` (push back on wrong ones), then `superpowers:writing-plans`.
-  Implementation, after each step the user writes: the gate, `clippy-pedantic` as a lesson, then `/code-review` on the diff.
+  Implementation, after each step the user writes: the gate (explain each pedantic lint it reports as a lesson), then `/code-review` on the diff.
   The user wants reviews to catch antipatterns, confusing names, logic and type errors, and non-idiomatic Rust.
 - Reviews don't flag these deliberate choices:
   the `// --- //` separators (`src/main.rs`, `fak-core/src/readout.rs`);

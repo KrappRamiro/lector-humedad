@@ -94,8 +94,8 @@ in
     rustc --version
   '';
 
-  # Pedantic lints are advice for learning, not part of the gate, so they
-  # warn instead of failing. Run with `clippy-pedantic` inside the shell.
+  # The pedantic lints are on in the root `Cargo.toml`, and the gate fails on them.
+  # This script shows them as warnings while you work.
   # See https://devenv.sh/scripts/
   scripts.clippy-pedantic = {
     exec = ''
@@ -113,6 +113,26 @@ in
     description = "Run clippy-pedantic and apply its automatic fixes";
   };
 
+  # Fails if the release firmware doesn't fit in the space it gets in flash.
+  # The limit is one OTA slot of the partition table planned for issue #17 (0x1C0000 bytes), smaller than the 4 MB flash.
+  # Once `partitions.csv` exists, pass it to espflash with `--partition-table`, which fails by itself, and remove the limit.
+  scripts.check-firmware-size = {
+    exec = ''
+      set -euo pipefail
+      max=''${1:-$((0x1C0000))}
+      image=$(mktemp)
+      trap 'rm -f "$image"' EXIT
+      espflash save-image --skip-update-check --chip esp32c3 target/riscv32imc-esp-espidf/release/lector-humedad "$image" >/dev/null
+      size=$(stat -c %s "$image")
+      echo "firmware: $size of $max bytes ($((size * 100 / max)) %)"
+      if [ "$size" -gt "$max" ]; then
+        echo "error: the firmware is $((size - max)) bytes too big" >&2
+        exit 1
+      fi
+    '';
+    description = "Check that the release firmware fits in its flash slot";
+  };
+
   enterTest = ''
     # devenv test hides stdout when the script succeeds; send it to stderr so results stay visible
     exec 1>&2
@@ -128,6 +148,7 @@ in
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
     RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps --no-default-features --locked
     cargo build --release --locked
+    check-firmware-size
   '';
 
   # See full reference at https://devenv.sh/reference/options/

@@ -35,6 +35,9 @@ thiserror = "2.0.21"
 tm1637-embedded-hal = { version = "0.5.3", features = ["ack"] }
 
 [workspace.lints.clippy]
+# The gate turns warnings into errors, so these lints fail it too.
+# `priority` lets a single lint of the group be allowed below.
+pedantic = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "warn"
 
 [workspace.lints.rust]
@@ -75,7 +78,7 @@ fak-esp = {
 
 [build-dependencies]
 embuild = "0.33"
-# fak-core provides fak_core::host::is_bare_host, which build.rs uses, so it is imported here.
+# fak-core provides fak_core::cfg, the rules for cfg.toml that build.rs checks, so it is imported here.
 fak-core = {
   path = "fak-core",
 }

@@ -43,7 +43,7 @@
 
 **Files:**
 - Create: `partitions.csv`
-- Modify: `.cargo/config.toml` (runner), `sdkconfig.defaults`, `fak-esp/Cargo.toml` (`extra_components`), `CLAUDE.md` (Hardware: flash layout line)
+- Modify: `.cargo/config.toml` (runner), `devenv.nix` (`check-firmware-size`), `sdkconfig.defaults`, `fak-esp/Cargo.toml` (`extra_components`), `CLAUDE.md` (Hardware: flash layout line)
 
 - [ ] **Step 1: Check the flash size on the board**
 
@@ -56,6 +56,7 @@ Expected: `Flash size: 4MB`. If it shows less, stop: the table in the spec doesn
 
 `sdkconfig.defaults`: add `CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y` and `CONFIG_MQTT_MSG_ID_INCREMENTAL=y`, each with a one-sentence comment.
 `.cargo/config.toml`: runner `espflash flash --monitor --partition-table partitions.csv`.
+`devenv.nix`: `check-firmware-size` passes `--partition-table partitions.csv` to `espflash save-image`, which fails when the app doesn't fit in `ota_0`, and loses its own byte limit.
 `fak-esp/Cargo.toml`: second `[[package.metadata.esp-idf-sys.extra_components]]` with `remote_component = { name = "joltwallet/littlefs", version = "1.23" }`.
 
 - [ ] **Step 4: Rebuild**
