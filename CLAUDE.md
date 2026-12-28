@@ -198,6 +198,10 @@ asking.
   `devenv update` doesn't move the nightly: change the date and sha256 by hand, and only after the gate passes on the new one.
 - espflash flashes its own default partition table (app takes the whole flash) unless it gets `--partition-table`, and esp-idf-sys says not to set `CONFIG_PARTITION_TABLE_CUSTOM*` in `sdkconfig.defaults` (its README, "custom partitions.csv").
   A custom table goes only in the espflash runner flag.
+- On NixOS, the ESP-IDF build can fail with `No such file or directory: .../python_env/idf6.1_*/bin/python3` with no change here.
+  That Python is a link into `/nix/store` that nothing protects, so the weekly `nix-gc` can delete its target.
+  It shows only when esp-idf-sys rebuilds, because cached builds don't use it.
+  Fix: check that the link is broken, delete that `~/.espressif/python_env/idf6.1_*` folder and build; ESP-IDF creates it again.
 - `devenv test` needs a `cfg.toml`, and the machine may have none: write the made-up one from `.github/workflows/rust_ci.yml`, run the gate, then delete it.
 
 ### Debugging on the device
