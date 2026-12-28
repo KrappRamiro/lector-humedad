@@ -24,7 +24,7 @@
 - Journal full: above 75 % of the partition, delete the oldest segment.
 - Backlog topic: `fak/v1/devices/{device_id}/readings/{name}/backlog`, QoS 1, no retain, no expiry, one in flight, 10 s timeout.
 - An ack counts only with `reason_code < 0x80`; live map entries and the drain's skip list cover 120 s.
-- Display: a link down for more than 5 minutes alternates reading 4 s, code 2 s; order `E-1B`, `E-32`, `E-21`.
+- Display: a link down for more than 5 minutes alternates reading 4 s, code 2 s; order `E-18` (WiFi down, `E-1B` until Task 7 renumbers it), `E-32`, `E-21`.
 - New codes `E-58` `StorageMount`, `E-59` `StorageWrite`, `E-5A` `StorageThread`, `E-5B` `StorageBootId`, each with a row in `docs/error-codes.md`.
 - Board, never "station". No em dashes and no Latin abbreviations in code comments and docs.
 - Every `fak-esp` doctest is `no_run`.
@@ -208,29 +208,28 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
 
 **Files:**
 - Create: `fak-esp/src/store.rs`
-- Modify: `fak-esp/src/lib.rs` (`pub mod store;`, no feature), `fak-esp/src/tasks.rs`, `fak-esp/src/logging.rs` (`MODULES`), `fak-esp/src/boot.rs`
+- Modify: `fak-esp/src/lib.rs` (`pub mod store;`, no feature), `fak-esp/src/logging.rs` (`MODULES`), `fak-esp/src/boot.rs`
 
 **Interfaces:**
 - Consumes: Tasks 3 to 5.
 - Produces:
   - `pub fn start(nvs: EspDefaultNvsPartition) -> Result<(StoreHandle, StoreLink), StoreError>`
   - `pub fn boot::store(screen, buzzer) -> (StoreHandle, StoreLink, EspDefaultNvsPartition)`: takes NVS once (failure `E-03`, moved here from `boot::network`), calls `store::start` with a clone (failure `restart::fail`), and returns the partition for `boot::network`.
-  - `#[derive(Clone)] pub struct StoreHandle` with `pub fn append(&self, batch: Vec<(&'static str, Reading)>)`, `pub fn sntp_synced(&self)` (callable from the SNTP callback, never blocks), `pub fn failed(&self) -> impl Future<Output = StoreError> + '_`, `pub fn counters(&self) -> LossCounters`.
+  - `#[derive(Clone)] pub struct StoreHandle` with `pub fn append(&self, batch: Vec<(&'static str, Reading)>)`, `pub fn sntp_synced(&self)` (callable from the SNTP callback, never blocks), `pub fn failed(&self) -> impl Future<Output = Result<Infallible, StoreError>> + '_` (it only ends with an error, the shape `tasks::until_error` takes), `pub fn counters(&self) -> LossCounters`.
   - `pub struct StoreLink { pub live: Receiver<'static, CriticalSectionRawMutex, Ready, 16>, pub acks: Sender<'static, CriticalSectionRawMutex, ReadingId, 8>, pub requests: Sender<'static, CriticalSectionRawMutex, BacklogRequest, 1>, pub replies: Receiver<'static, CriticalSectionRawMutex, Option<Ready>, 1> }`, with `pub struct BacklogRequest { pub skip: Vec<ReadingId>, pub drain_ended: bool }`.
   - `#[derive(Debug, thiserror::Error)] pub enum StoreError { Mount(#[source] EspError), Write(#[source] JournalError<std::io::Error>), Thread(#[source] std::io::Error), BootId(#[source] EspError) }`; `StdFiles::Error` is `std::io::Error`. with `HasFault` mapping to `E-58`, `E-59`, `E-5A`, `E-5B`.
-  - `pub fn tasks::store_monitor(store: &StoreHandle) -> Task<'_>`.
   - `struct StdFiles` implementing `JournalFiles` over `std::fs` under `/store`, `append_lines` ending in `File::sync_all`, `usage` from `MountedLittlefs::info`.
 
 - [ ] **Step 1: Write `start`**: `Littlefs` and `MountedLittlefs` are not `Send` (raw pointers in `PartitionRawData`, `fs/littlefs.rs:30-35`, `io.rs:192-195`), so everything below runs inside the spawned thread, and the thread sends its setup `Result` back to `start` over a `std::sync::mpsc::sync_channel(0)`; `start` blocks on it. In the thread: mount with `Littlefs::new_partition("readings")` and `MountedLittlefs::mount(&mut littlefs, "/store")`; on error `warn`, `littlefs.format()`, mount again; second error is `StoreError::Mount`. SAFETY comment: the store owns the only handle of the partition. Read and commit `boot + 1` in NVS `fak_store`; read `ResetReason::get()` and map it to `ResetKind` with an exhaustive `match`, no `_` arm (the eight "RTC continued" reasons of spec section 7 give `RtcContinued`; every other variant, `Sdio`, `ExternalPin`, `EfuseError`, `CPULockup`, `Watchdog`, `PowerOn`, `Brownout`, `Unknown` included, gives `RtcMayBeReset`) and log it at `info`; `Journal::open`; add `Opened.dropped_untimed` to the NVS counter and log one `warn` per entry of `untimed_by_boot`; spawn the thread (6144 bytes).
 - [ ] **Step 2: Write the thread loop**: one `block_on(select)` over the input channel, `acks`, `requests` and the SNTP signal. Batch: `journal.append`, then `try_send` each returned `Ready` to `live`. SNTP signal: `anchor(anchor_offset(...))` with `raw_at_mount` and `instant_at_mount` read in `start`. After each `append`, persist `take_dropped_full()` into NVS when non-zero. Write errors: retry after 1 s, after 3 in a row raise `failed` with `StoreError::Write` and stop reading the input channel.
-- [ ] **Step 3: `tasks::store_monitor`**, built like `wifi_monitor`: awaits `failed()` and returns `TaskExit { fault: e.fault(), reason: e.into() }`.
+- [ ] **Step 3: `StoreHandle::failed`**: waits for the thread's failure and returns it as `Err`. No new function in `tasks`: `main.rs` passes it to the existing `tasks::until_error`, which gives the `TaskExit` the error's own code.
 - [ ] **Step 4: Build and docs**: `cargo build`, `cargo test --doc -p fak-esp --all-features`, `RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps` with `--all-features` and `--no-default-features`. Expected: all pass.
 - [ ] **Step 5: Gate, review, commit**
 
 ### Task 7: Boot without network
 
 **Files:**
-- Modify: `fak-core/src/wifi_link.rs`, `fak-esp/src/wifi.rs`, `fak-esp/src/sntp.rs`, `fak-esp/src/network.rs`, `fak-esp/src/boot.rs`, `fak-esp/src/mqtt.rs` (only `wait_connected` removal), `fak-esp/src/tasks.rs`, `src/main.rs`, `fak-core/src/fault.rs`, `docs/error-codes.md`
+- Modify: `fak-core/src/wifi_link.rs`, `fak-esp/src/wifi.rs`, `fak-esp/src/sntp.rs`, `fak-esp/src/network.rs`, `fak-esp/src/boot.rs`, `fak-esp/src/mqtt.rs` (`wait_connected` removal, and `Health` in `on_event`), `fak-esp/src/tasks.rs` (docs), `fak-esp/src/lib.rs` (crate example), `src/main.rs`, `fak-core/src/fault.rs`, `fak-core/src/morse.rs`, `fak-core/src/readout.rs`, `docs/error-codes.md`, `CLAUDE.md`
 - Create: `fak-core/src/health.rs`
 
 **Interfaces:**
@@ -238,40 +237,52 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
   - `fak_core::health::Health` (`const fn new()`, atomics, `Sync`) with `set_wifi_up(bool, now: Duration)`, `set_broker_up(bool, now: Duration)`, `set_synced(now: Duration)`, `pub fn code_to_show(&self, now: Duration) -> Option<Fault>`.
   - `WifiLinkMonitor::step` loses `Action::Restart`; `pub fn retry_delay(&self) -> Duration` grows from 5 s to 60 s.
   - `wifi::connect(...) -> Result<EspWifi<'static>, WifiError>` returns after starting the driver and one association attempt.
-  - `async fn wifi::monitor(wifi, health: &Health) -> core::convert::Infallible`, a loop that never returns; `tasks::wifi_monitor` becomes `tasks::forever(TaskFault::WifiMonitor, ...)` with a new `TaskFault::WifiMonitor = 0x83` and its row.
+  - `async fn wifi::monitor(wifi, health: &Health)`, a loop that never returns, with output `()` like `display_loop`; in `main.rs`, `tasks::until_error(wifi::monitor(...))` becomes `tasks::forever(TaskFault::WifiMonitor, wifi::monitor(...))` with a new `TaskFault::WifiMonitor = 0x83` and its row. `TaskFault::ALL` and its count in the tests go from 3 to 4.
+  - WiFi codes with no gap: `WifiFault::Mac = 0x17` and `WifiFault::LinkLost = 0x18`.
   - `sntp::start(server: &str, on_sync: impl FnMut() + Send + 'static, health: &'static Health) -> Result<EspSntp<'static>, SntpError>` with `EspSntp::new_with_callback`. It replaces `sntp::sync`; `sntp::unix_secs` stays, and its docs and the module docs must link to `start` instead of `sync`.
+  - `mqtt::start` takes `health: &'static Health` as its last parameter; `on_event` calls `health.set_broker_up(true, now)` on Connected and `set_broker_up(false, now)` on Disconnected. It goes here so that Task 8 never shows `E-32` with a healthy broker.
   - `network::setup(config, modem, sysloop, nvs, health: &'static Health, on_sync: impl FnMut() + Send + 'static)` no longer waits for SNTP or the broker. `boot::network` takes the `EspDefaultNvsPartition` as a parameter instead of taking it. The store parameters arrive in Task 9.
 
 - [ ] **Step 1: Failing tests**
-  - `health`: `nothing_shown_before_5_minutes`; `wifi_down_shows_1b` (`E-1B` after 300 s down); `broker_down_with_wifi_up_shows_32`; `no_sync_shows_21`; `order_is_1b_32_21` (all down gives `E-1B`); `recovery_clears_the_code`.
+  - `health`: `nothing_shown_before_5_minutes`; `wifi_down_shows_18` (`E-18` after 300 s down); `broker_down_with_wifi_up_shows_32`; `no_sync_shows_21`; `order_is_18_32_21` (all down gives `E-18`); `recovery_clears_the_code`.
+  - `fault`: `Mac` gives `0x17`, `LinkLost` gives `0x18`, and the count of `WifiFault::ALL` is 9.
   - `wifi_link`: `never_restarts` (down for an hour gives only `Retry`); `retry_delay_caps_at_60_s`.
-- [ ] **Step 2: Run** `cargo test-core health`, then `cargo test-core wifi_link`; expected: FAIL.
+- [ ] **Step 2: Run** `cargo test-core health`, then `cargo test-core fault`, then `cargo test-core wifi_link`; expected: FAIL.
 - [ ] **Step 3: Implement** the fak-core parts.
 - [ ] **Step 4: Implement** the fak-esp parts and update the callers in `boot.rs` and `src/main.rs` in the same step, so the gate builds.
-  Keep, as codes shown only: `WifiFault::LinkLost` (`E-1B`), `SntpFault::Timeout` (`E-21`), `MqttFault::BrokerTimeout` (`E-32`); their rows say "shown on the display while it lasts, no restart".
-  Remove, with their rows (codes not reused): `WifiFault::Associate` (`E-17`), `WifiFault::IpAddress` (`E-18`), `MqttError::ConnectTimeout`, `MqttHandle::wait_connected`, `Shared::connected`, `SetupError::Sntp`.
-  `WifiFault::IpInfo` (`E-19`) stays only if `connect` still reads the IP info; otherwise remove it too.
-  Until Task 10, `main.rs` calls `boot::network` with a NVS partition it takes itself and a no-op `on_sync`.
-- [ ] **Step 5: Run** `cargo test-core` and `cargo build`; expected: PASS.
+  Keep, as codes shown only: `WifiFault::LinkLost` (`E-18` after the renumbering below), `SntpFault::Timeout` (`E-21`), `MqttFault::BrokerTimeout` (`E-32`); their rows say "shown on the display while it lasts, no restart".
+  Remove, with their rows: `WifiFault::Associate` (`E-17`), `WifiFault::IpAddress` (`E-18`), `WifiFault::IpInfo` (`E-19`, because `connect` returns before there is an IP address), with their `WifiError` variants, and `WifiError::LinkDown`, `MqttError::ConnectTimeout`, `MqttHandle::wait_connected`, `Shared::connected`, `SntpError::Timeout`.
+  `SetupError::Sntp` stays: it carries `SntpError::Start` (`E-20`).
+  Renumber the rest, so the WiFi block has no gap: `Mac` from `E-1A` to `E-17`, `LinkLost` from `E-1B` to `E-18`.
+  Both numbers had another meaning before, so say so in the commit message: a device shows the old codes until it is flashed.
+  Update every place that names one: `git grep -nE 'E-1[7-9AB]|0x1[7-9AB]|WifiFault::(Associate|IpAddress|IpInfo|Mac|LinkLost)' -- CLAUDE.md docs/error-codes.md fak-core fak-esp src`.
+  Where `E-1B` is only the example of a hex code (`CLAUDE.md`, `docs/error-codes.md`, `fault.rs`, `morse.rs`, `fak-esp/src/lib.rs`), use `E-5A`, a real code since Task 5.
+  In `morse.rs` that changes expected values too, with `Fault::Hardware(HardwareFault::StorageThread)`:
+  the module example waits 6,500 ms (65 units: three repetitions of 17 and two gaps of 7), and `element_and_character_gaps` takes 15 steps ("5" is `.....`, "A" is `.-`).
+  `every_high_digit_matches_itu` uses `Associate`: use another WiFi variant there.
+  Update the examples that stop compiling: `until_error(wifi::monitor(...))` in `fak-esp/src/lib.rs` and `fak-esp/src/tasks.rs`, and `boot::network(...)` in `fak-esp/src/lib.rs` and `fak-esp/src/boot.rs`.
+  `CLAUDE.md` and the `until_error` docs name `wifi::monitor` as its example: name the store instead.
+  Until Task 9, `main.rs` takes the NVS partition itself and passes it to `boot::network`; until Task 10, it passes a no-op `on_sync`.
+- [ ] **Step 5: Run** `cargo test-core`, `cargo build` and `cargo test --release --doc -p fak-esp --all-features`; expected: PASS.
 - [ ] **Step 6: Gate, review, commit**
 
 ### Task 8: Display alternates link codes
 
 **Files:**
-- Modify: `fak-esp/src/display.rs`, `src/main.rs` (the `display_loop` call)
+- Modify: `fak-esp/src/display.rs`, `fak-esp/src/lib.rs` (crate example), `src/main.rs` (the `display_loop` call)
 
 **Interfaces:**
 - Consumes: `Health::code_to_show`.
 - Produces: `display_loop<S: Draw>(gauge: &dyn Gauge, screen: &mut S, health: &Health)`.
 
 - [ ] **Step 1: Implement**: when `code_to_show` is `Some`, cycle 4 s of the readout and 2 s of the code (the same drawing `restart::fail` uses for codes); otherwise behave as today.
-- [ ] **Step 2: Build**; expected: PASS. Board check in Task 11.
+- [ ] **Step 2: Build**, and compile the examples as in Task 7, Step 5; expected: PASS. Board check in Task 11.
 - [ ] **Step 3: Gate, review, commit**
 
 ### Task 9: MQTT live, acknowledgements and backlog
 
 **Files:**
-- Modify: `fak-esp/src/mqtt.rs`, `fak-esp/src/network.rs`, `fak-esp/src/boot.rs`, `src/main.rs` (callers of `mqtt::start` and `publish_loop`), `fak-core/src/journal.rs` (`is_delivered`)
+- Modify: `fak-esp/src/mqtt.rs`, `fak-esp/src/network.rs`, `fak-esp/src/boot.rs`, `fak-esp/src/lib.rs` (crate example), `src/main.rs` (callers of `mqtt::start` and `publish_loop`), `fak-core/src/journal.rs` (`is_delivered`)
 
 **Interfaces:**
 - Consumes: `StoreLink`, `StoreHandle::counters`, `Topics::backlog`, `payload::reading(&Reading, ReadingId)`.
@@ -284,8 +295,7 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
 - [ ] **Step 2: Run** `cargo test-core`; expected: FAIL. **Step 3:** implement; expected: PASS.
 - [ ] **Step 4: Raw PUBLISHED handler**: `esp_mqtt_client_register_event(client.handle(), esp_mqtt_event_id_t_MQTT_EVENT_PUBLISHED, Some(on_published), shared_ptr)`; `unsafe extern "C" fn on_published(arg: *mut c_void, base: esp_event_base_t, id: i32, event_data: *mut c_void)` reads `msg_id` (`c_int`, converted to `u32` like `MessageId`) and `reason_code` (`c_uint`) from `*(event_data as esp_mqtt_event_handle_t)` and `try_send`s them into a new `Shared::published: Channel<_, (u32, u32), 8>`. SAFETY comments for the leaked pointer and the event cast. The Rust callback ignores `Published`.
 - [ ] **Step 5: Thread loop** (`select6` from embassy-futures): add the live channel, `Shared::published`, the backlog reply and a 10 s drain timer to the `select`. Live: drop if `!link_up`, else publish with `reading_props` and record `msg_id -> (ReadingId, sent_at)`. Published: look up, `is_delivered` then `acks.try_send(id)`, else `error` log and stop the drain until the next Connected. Drop map entries older than 120 s. Drain: on Connected and after each backlog ack or timeout, send a `BacklogRequest` with the live IDs of the last 120 s; publish the reply to `topics.backlog(name)` with a new `backlog_props` (`message_expiry_interval: 0`), no retain; `None` ends the drain with `drain_ended: true`. A new drain starts on Connected, when a map entry expires, after a backlog timeout, and every 5 minutes while connected, so readings skipped or expired come back. A full `acks` channel drops the ack with a `warn` (a later duplicate, not a loss). `online` uses `payload::online(ts, store.counters())`, with `ts = 0` while `Health` says the clock never synced this boot (`sntp::unix_secs` gives seconds since boot then, not 0), and is published again on the first sync.
-  `on_event` calls `health.set_broker_up(true, now)` on Connected and `set_broker_up(false, now)` on Disconnected.
-  Update `network::setup`, `boot::network` and `src/main.rs` to pass `StoreLink` and `StoreHandle` in this step; `main.rs` gets them from `boot::store` (Task 6).
+  Update `network::setup`, `boot::network` and `src/main.rs` to pass `StoreLink` and `StoreHandle` in this step; `main.rs` gets them from `boot::store` (Task 6), which also takes the NVS partition, so remove the take that Task 7 left in `main.rs`: a second one fails with `E-03`.
 - [ ] **Step 6: Fix the properties comments** at the `online_props` and `reading_props` SAFETY blocks: esp-mqtt clears the pointer after each publish it could build (`mqtt_client.c:2513-2515`), so it is set before every publish.
 - [ ] **Step 7: Build and doc checks** as in Task 6, Step 4.
 - [ ] **Step 8: Gate, review, commit**
@@ -296,7 +306,7 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
 - Modify: `src/main.rs`, `fak-esp/src/boot.rs`
 
 - [ ] **Step 1**: check the order in `main()`: `boot::store` right after `boot::screen` and before `boot::network`; the SNTP `on_sync` passed to `boot::network` calls `store.sntp_synced()`.
-- [ ] **Step 2**: add `tasks::store_monitor(&store)` to the task array.
+- [ ] **Step 2**: add `tasks::until_error(store.failed())` to the task array.
 - [ ] **Step 3: Gate, review, commit**
 
 ### Task 11: Board tests

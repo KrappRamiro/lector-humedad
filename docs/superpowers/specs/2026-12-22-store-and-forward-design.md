@@ -29,15 +29,15 @@ Accepted losses, each one counted and reported (section 6, "Counters"):
 
 ## 2. How it works today
 
-- `publish_loop` queues one reading per gauge every 60 s with `MqttHandle::send_reading` (`fak-esp/src/mqtt.rs:250`, `:380-391`).
-  The queue is `Shared::readings`, an embassy `Channel` of 8, and `send_reading` drops the new reading when it is full (`mqtt.rs:128-131`).
-- The MQTT thread is the only consumer of that channel (`mqtt.rs:403-466`).
-  It sets `message_expiry_interval: 180` (`mqtt.rs:405-409`) and publishes with QoS 1 and retain (`mqtt.rs:455-466`).
-- The payload is `{ "value": 42, "ts": 1700000000 }`, `ts` in Unix seconds (`fak-core/src/payload.rs:48-57`).
+- `publish_loop` queues one reading per gauge every 60 s with `MqttHandle::send_reading` (`fak-esp/src/mqtt.rs`).
+  The queue is `Shared::readings`, an embassy `Channel` of 8, and `send_reading` drops the new reading when it is full.
+- The MQTT thread is the only consumer of that channel (`mqtt_thread`).
+  It sets `message_expiry_interval: 180` (`reading_props`) and publishes with QoS 1 and retain.
+- The payload is `{ "value": 42, "ts": 1700000000 }`, `ts` in Unix seconds (`fak-core/src/payload.rs`, `reading`).
   The moisture sensor takes `ts` from `sntp::unix_secs()` when it samples (`fak-esp/src/moisture.rs`).
-- `network::setup` blocks on WiFi, then on SNTP (30 s), then on the broker (30 s), and every failure restarts the device (`fak-esp/src/network.rs`, `boot.rs:107-131`).
+- `network::setup` blocks on WiFi, then on SNTP (30 s), then on the broker (30 s), and every failure restarts the device (`fak-esp/src/network.rs`, `boot::network`).
   So with the broker down, a reboot enters a restart loop that takes no readings at all.
-- `wifi::monitor` returns `LinkDown` (`E-1B`) after the link stays down for `DOWN_LIMIT`, which restarts the device (`fak-esp/src/wifi.rs:229-262`).
+- `wifi::monitor` returns `LinkDown` (`E-1B`) after the link stays down for `DOWN_LIMIT`, which restarts the device (`fak-esp/src/wifi.rs`).
 - esp-mqtt 1.1.0 (the locked `espressif/mqtt` component) accepts a QoS 1 publish while disconnected: it stores it in the RAM outbox and returns a message ID (`mqtt_client.c:2622-2632`).
   The outbox deletes a message 30 s after it was stored (`OUTBOX_EXPIRED_TIMEOUT_MS`, default `30*1000`, `mqtt_config.h:105-108`, `mqtt_client.c:1922-1938`).
   So today a reading taken during an outage longer than 30 s is lost even before a reboot.
@@ -304,7 +304,7 @@ pub fn start(nvs: EspDefaultNvsPartition) -> Result<(StoreHandle, StoreLink), St
 impl StoreHandle {
     pub fn append(&self, batch: Vec<(&'static str, Reading)>);   // one tick, try_send, never blocks
     pub fn sntp_synced(&self);                                   // raised from the SNTP callback
-    pub fn failed(&self) -> impl Future<Output = StoreError>;   // for tasks::store_monitor
+    pub fn failed(&self) -> impl Future<Output = Result<Infallible, StoreError>>;   // for tasks::until_error
 }
 // StoreLink: the channels between the store and the MQTT thread, given to `mqtt::start`.
 ```
@@ -316,7 +316,7 @@ impl StoreHandle {
   A full channel is not a loss: the reading is on flash and goes out as backlog.
 - A failed write or sync is retried after 1 s.
   After 3 failures in a row, the thread raises `failed` with `StoreError::Write` and stops accepting readings.
-  A new `tasks::store_monitor(&StoreHandle)`, built like `tasks::wifi_monitor`, awaits `failed()` and returns a `TaskExit` with the error's own fault, so `restart::fail` shows `E-59`.
+  `main.rs` runs `tasks::until_error(store.failed())`, which returns a `TaskExit` with the error's own fault, so `restart::fail` shows `E-59`.
   (`tasks::forever` can't: it always gives a `TaskFault`, `E-8x`.)
 - The thread's `JoinHandle` is dropped, like the MQTT thread's today, and carries the same supervision TODO.
 
@@ -344,7 +344,7 @@ impl StoreHandle {
 - Properties: the backlog publish sets its own `esp_mqtt5_publish_property_config_t` with `message_expiry_interval: 0` before each publish.
   esp-mqtt clears the property pointer after each publish it could build (`mqtt_client.c:2513-2515`), and keeps it only when building failed, so setting it before every publish is still required.
   A zero expiry omits the property (`mqtt5_msg.c:1096`).
-  The comment at `mqtt.rs:428-432`, which says the pointer "stays in the client until replaced", is fixed in the same change.
+  The SAFETY comment of `online_props` in `mqtt_thread`, which says the pointer "stays in the client until replaced", is fixed in the same change.
 - `fak_core::topics::Topics::backlog(name)` builds `fak/v1/devices/{device_id}/readings/{name}/backlog`.
 - The broker ACL in `fak-supporting` must allow the device to publish to `readings/#`, not only `readings/+`.
   `fak-supporting` is not on this machine; the plan checks its `config/` before the board test.
@@ -352,7 +352,7 @@ impl StoreHandle {
 ## 10. Boot without network
 
 - `wifi::connect` starts the driver, reads the MAC (needed for the device ID), starts one association attempt and returns without waiting.
-  `E-17`, `E-18` and `E-19` are no longer produced at boot.
+  `Associate`, `IpAddress` and `IpInfo` (`E-17` to `E-19` today) are no longer produced.
 - `wifi::monitor` never returns `LinkDown`; if its task ever ends, that is a bug with its own code, `TaskFault::WifiMonitor` (`E-83`).
   It keeps reconnecting with a back-off from 5 s up to 60 s, and `WifiLinkMonitor` loses its `Restart` action.
 - `sntp::start` starts the client with the sync callback (section 7) and returns at once.
@@ -362,12 +362,15 @@ impl StoreHandle {
 - The device must still tell a person, without USB, that a link is down (rule in `CLAUDE.md`).
   A new `fak_core::health::Health` (atomics, shared by the WiFi task, the SNTP callback and the MQTT callback) records since when each link has been down.
   `display_loop` shows the reading for 4 s and the code for 2 s while a link has been down for more than 5 minutes:
-  - WiFi not associated or no IP: `E-1B`.
+  - WiFi not associated or no IP: `E-18` (`E-1B` today, see below).
   - WiFi up, broker not connected: `E-32`.
   - No SNTP sync this boot: `E-21`.
   Only the first one that applies is shown, in that order.
   These codes stop meaning "restart" and mean "shown while it lasts"; their rows in `docs/error-codes.md` say so.
-  The variants that are no longer produced (`E-17`, `E-18`, `E-19`, and the boot-time `E-20` path if SNTP start can no longer fail the boot) are removed with their rows, and their codes are not reused.
+  The variants that are no longer produced (`Associate`, `IpAddress`, `IpInfo`) are removed with their rows.
+  The codes after them move down, so the WiFi block has no gap (the user's decision, 2026-12-28): `Mac` becomes `E-17` and `LinkLost` becomes `E-18`.
+  The cost is that `E-17` and `E-18` change meaning between firmware versions.
+  `E-20` stays, because `sntp::start` can still fail.
 
 ## 11. Error codes
 
@@ -411,7 +414,7 @@ The journal logic takes a small trait for the files (`JournalFiles`, defined in 
    - after the drain, `mosquitto_sub -C 1 -t 'fak/v1/devices/<id>/readings/moisture-01'` returns the newest live reading, not a backlog one;
    - the `online` message shows `dropped_full: 0, dropped_untimed: 0`.
 4. **Clock lost**: unplug the board with the WiFi off (router, or the `cfg.toml` SSID with a prefix character), power it for 10 minutes, then bring WiFi back.
-   After 5 minutes the display alternates `E-1B`; after the sync the backlog arrives with `ts` fixed, within 60 s of reality.
+   After 5 minutes the display alternates `E-18`; after the sync the backlog arrives with `ts` fixed, within 60 s of reality.
 5. **Two power cuts with no sync**: same as 4, with a second unplug before WiFi is back.
    The serial log shows one `warn` with the count, `online` shows `dropped_untimed` equal to it, and only the second power period arrives.
 6. `E-58`: flash once without `--partition-table`; the display shows `E-58`.
