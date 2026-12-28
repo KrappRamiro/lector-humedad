@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - "review/**"  # proposal branches have no pull request, so they need their own run
     paths-ignore:
       - "**/README.md"
   pull_request:

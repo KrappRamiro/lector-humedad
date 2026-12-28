@@ -121,6 +121,12 @@ in
     cargo test-core --locked
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     cargo clippy -p fak-esp --no-default-features --locked -- -D warnings
+    # Clippy skips the examples in the docs, and test-core covers only fak-core.
+    # The fak-esp examples are `no_run`: this compiles them for the device and runs nothing.
+    cargo test --doc -p fak-esp --all-features --locked
+    # A link to a feature-gated item breaks only in some builds, so fak-esp is checked with and without its features.
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
+    RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps --no-default-features --locked
     cargo build --release --locked
   '';
 

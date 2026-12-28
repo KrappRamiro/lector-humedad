@@ -177,13 +177,13 @@ asking.
 - A library's `cargo::rustc-link-arg` doesn't reach the binary. Fix: the
   binary keeps `esp-idf-svc` as a direct dependency and its
   `embuild::espidf::sysenv::output()` call in `build.rs`.
-- The gate never compiles the `fak-esp` doctests (`no_run`): clippy skips doctests and `cargo test-core` covers only fak-core.
-  After a change to a public `fak-esp` signature, run `cargo test --doc -p fak-esp --all-features`, which compiles it for the ESP target.
+- The gate is `enterTest` in `devenv.nix`, and CI runs that same script.
+  Add a new check there, not as a "run X by hand" note here. The one exception is `clippy-pedantic`, which is advice by choice.
+  It once skipped the `fak-esp` doctests and the docs, and a branch with two broken examples passed as good.
   Every `fak-esp` doctest must be `no_run`: a plain one fails to link (`Cannot locate argument '--ldproxy-linker <linker>'`), because rustdoc links it for the ESP target without the binary's linker setup.
-- The gate doesn't build the docs, so a broken intra-doc link survives it.
-  A doc link to a feature-gated module (`moisture`, `buzzer`) or to a private item warns only in some builds.
+- A doc link to a feature-gated module (`moisture`, `buzzer`) or to a private item warns only in some builds.
   A function named like a module in scope (`boot::network`) makes an ambiguous link that fails the doc build: write it as ``[`network`](fn@network)``.
-  After editing `fak-esp` docs, run `RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps` with `--all-features` and with `--no-default-features`.
+  The gate builds the `fak-esp` docs with `--all-features` and with `--no-default-features` to catch both.
 - `--all-features` hides a broken no-feature build of `fak-esp`. The gate
   runs a second clippy with `-p fak-esp --no-default-features`.
 - An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
