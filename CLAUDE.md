@@ -251,6 +251,10 @@ asking.
 - When a check finds something to fix in code or docs, fix it in the same session.
   Don't defer it to a later request; only replies posted to GitHub wait for the user.
 - When a constraint in a request needs new support code (a "no anyhow in fak-esp" rule once led to a 200-line cause-chain printer to save 6 lines in `main.rs`), state the cost against the gain and ask before writing it.
+- Removing an error code leaves a gap in its area, and the user wants none: move the later codes of that area down in the same change.
+  The free space between areas, and between the display, ADC and buzzer ranges, is on purpose.
+  Search for the variant names too, not only `E-XX`: the Morse tests expect the exact steps of some codes.
+  Say in the commit message which codes changed meaning, because a device shows the old ones until it is flashed.
 - When a change moves existing code, keep every error path: an `?` replaced
   by `if let Ok` drops the error silently. Compare each `?` before and after.
 - After a squash merge, a branch that started from the merged branch shows false conflicts with `main` (nearly every file, many `add/add`).
