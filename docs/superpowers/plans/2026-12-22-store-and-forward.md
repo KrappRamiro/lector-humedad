@@ -238,7 +238,7 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
   - `WifiLinkMonitor::step` loses `Action::Restart`; `pub fn retry_delay(&self) -> Duration` grows from 5 s to 60 s.
   - `wifi::connect(...) -> Result<EspWifi<'static>, WifiError>` returns after starting the driver and one association attempt.
   - `async fn wifi::monitor(wifi, health: &Health) -> core::convert::Infallible`, a loop that never returns; `tasks::wifi_monitor` becomes `tasks::forever(TaskFault::WifiMonitor, ...)` with a new `TaskFault::WifiMonitor = 0x83` and its row.
-  - `sntp::start(server: &str, on_sync: impl FnMut() + Send + 'static, health: &'static Health) -> Result<EspSntp<'static>, SntpError>` with `EspSntp::new_with_callback`.
+  - `sntp::start(server: &str, on_sync: impl FnMut() + Send + 'static, health: &'static Health) -> Result<EspSntp<'static>, SntpError>` with `EspSntp::new_with_callback`. It replaces `sntp::sync`; `sntp::unix_secs` stays, and its docs and the module docs must link to `start` instead of `sync`.
   - `network::setup(config, modem, sysloop, nvs, health: &'static Health, on_sync: impl FnMut() + Send + 'static)` no longer waits for SNTP or the broker. `boot::network` takes the `EspDefaultNvsPartition` as a parameter instead of taking it. The store parameters arrive in Task 9.
 
 - [ ] **Step 1: Failing tests**
@@ -248,7 +248,7 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
 - [ ] **Step 3: Implement** the fak-core parts.
 - [ ] **Step 4: Implement** the fak-esp parts and update the callers in `boot.rs` and `src/main.rs` in the same step, so the gate builds.
   Keep, as codes shown only: `WifiFault::LinkLost` (`E-1B`), `SntpFault::Timeout` (`E-21`), `MqttFault::BrokerTimeout` (`E-32`); their rows say "shown on the display while it lasts, no restart".
-  Remove, with their rows (codes not reused): `WifiFault::Associate` (`E-17`), `WifiFault::IpAddress` (`E-18`), `SntpFault::Clock` (`E-22`), `MqttError::ConnectTimeout`, `MqttHandle::wait_connected`, `Shared::connected`, `SetupError::Sntp`.
+  Remove, with their rows (codes not reused): `WifiFault::Associate` (`E-17`), `WifiFault::IpAddress` (`E-18`), `MqttError::ConnectTimeout`, `MqttHandle::wait_connected`, `Shared::connected`, `SetupError::Sntp`.
   `WifiFault::IpInfo` (`E-19`) stays only if `connect` still reads the IP info; otherwise remove it too.
   Until Task 10, `main.rs` calls `boot::network` with a NVS partition it takes itself and a no-op `on_sync`.
 - [ ] **Step 5: Run** `cargo test-core` and `cargo build`; expected: PASS.
@@ -275,14 +275,14 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
 **Interfaces:**
 - Consumes: `StoreLink`, `StoreHandle::counters`, `Topics::backlog`, `payload::reading(&Reading, ReadingId)`.
 - Produces:
-  - `mqtt::start(topics: &Topics, broker: Broker<'_>, commands: &'static [&'static str], store: StoreLink, counters: StoreHandle, health: &'static Health) -> Result<MqttHandle, MqttError>`; `send_reading` and `Shared::readings` are removed.
+  - `mqtt::start(topics: &Topics, broker: Broker<'_>, commands: CommandNames, store: StoreLink, counters: StoreHandle, health: &'static Health) -> Result<MqttHandle, MqttError>`; `send_reading` and `Shared::readings` are removed.
   - `fak_core::journal::is_delivered(reason_code: u32) -> bool` (`reason_code < 0x80`); `esp_mqtt5_reason_code_t` is a `c_uint`.
   - `publish_loop` collects one `Vec<(&'static str, Reading)>` per tick and calls `StoreHandle::append`.
 
 - [ ] **Step 1: Failing test** `delivered_codes`: `is_delivered(0x00)`, `is_delivered(0x10)` true; `is_delivered(0x80)`, `is_delivered(0x87)`, `is_delivered(0x1_00)` false.
 - [ ] **Step 2: Run** `cargo test-core`; expected: FAIL. **Step 3:** implement; expected: PASS.
 - [ ] **Step 4: Raw PUBLISHED handler**: `esp_mqtt_client_register_event(client.handle(), esp_mqtt_event_id_t_MQTT_EVENT_PUBLISHED, Some(on_published), shared_ptr)`; `unsafe extern "C" fn on_published(arg: *mut c_void, base: esp_event_base_t, id: i32, event_data: *mut c_void)` reads `msg_id` (`c_int`, converted to `u32` like `MessageId`) and `reason_code` (`c_uint`) from `*(event_data as esp_mqtt_event_handle_t)` and `try_send`s them into a new `Shared::published: Channel<_, (u32, u32), 8>`. SAFETY comments for the leaked pointer and the event cast. The Rust callback ignores `Published`.
-- [ ] **Step 5: Thread loop** (`select6` from embassy-futures): add the live channel, `Shared::published`, the backlog reply and a 10 s drain timer to the `select`. Live: drop if `!link_up`, else publish with `reading_props` and record `msg_id -> (ReadingId, sent_at)`. Published: look up, `is_delivered` then `acks.try_send(id)`, else `error` log and stop the drain until the next Connected. Drop map entries older than 120 s. Drain: on Connected and after each backlog ack or timeout, send a `BacklogRequest` with the live IDs of the last 120 s; publish the reply to `topics.backlog(name)` with a new `backlog_props` (`message_expiry_interval: 0`), no retain; `None` ends the drain with `drain_ended: true`. A new drain starts on Connected, when a map entry expires, after a backlog timeout, and every 5 minutes while connected, so readings skipped or expired come back. A full `acks` channel drops the ack with a `warn` (a later duplicate, not a loss). `online` uses `payload::online(ts, store.counters())`, with `ts = 0` while `Health` says the clock never synced this boot, and is published again on the first sync.
+- [ ] **Step 5: Thread loop** (`select6` from embassy-futures): add the live channel, `Shared::published`, the backlog reply and a 10 s drain timer to the `select`. Live: drop if `!link_up`, else publish with `reading_props` and record `msg_id -> (ReadingId, sent_at)`. Published: look up, `is_delivered` then `acks.try_send(id)`, else `error` log and stop the drain until the next Connected. Drop map entries older than 120 s. Drain: on Connected and after each backlog ack or timeout, send a `BacklogRequest` with the live IDs of the last 120 s; publish the reply to `topics.backlog(name)` with a new `backlog_props` (`message_expiry_interval: 0`), no retain; `None` ends the drain with `drain_ended: true`. A new drain starts on Connected, when a map entry expires, after a backlog timeout, and every 5 minutes while connected, so readings skipped or expired come back. A full `acks` channel drops the ack with a `warn` (a later duplicate, not a loss). `online` uses `payload::online(ts, store.counters())`, with `ts = 0` while `Health` says the clock never synced this boot (`sntp::unix_secs` gives seconds since boot then, not 0), and is published again on the first sync.
   `on_event` calls `health.set_broker_up(true, now)` on Connected and `set_broker_up(false, now)` on Disconnected.
   Update `network::setup`, `boot::network` and `src/main.rs` to pass `StoreLink` and `StoreHandle` in this step; `main.rs` gets them from `boot::store` (Task 6).
 - [ ] **Step 6: Fix the properties comments** at the `online_props` and `reading_props` SAFETY blocks: esp-mqtt clears the pointer after each publish it could build (`mqtt_client.c:2513-2515`), so it is set before every publish.
@@ -294,7 +294,7 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
 **Files:**
 - Modify: `src/main.rs`, `fak-esp/src/boot.rs`
 
-- [ ] **Step 1**: check the order in `main()`: `boot::store` right after `boot::debug_targets` and before `boot::network`; the SNTP `on_sync` passed to `boot::network` calls `store.sntp_synced()`.
+- [ ] **Step 1**: check the order in `main()`: `boot::store` right after `boot::screen` and before `boot::network`; the SNTP `on_sync` passed to `boot::network` calls `store.sntp_synced()`.
 - [ ] **Step 2**: add `tasks::store_monitor(&store)` to the task array.
 - [ ] **Step 3: Gate, review, commit**
 

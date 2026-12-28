@@ -34,7 +34,7 @@ Accepted losses, each one counted and reported (section 6, "Counters"):
 - The MQTT thread is the only consumer of that channel (`mqtt.rs:403-466`).
   It sets `message_expiry_interval: 180` (`mqtt.rs:405-409`) and publishes with QoS 1 and retain (`mqtt.rs:455-466`).
 - The payload is `{ "value": 42, "ts": 1700000000 }`, `ts` in Unix seconds (`fak-core/src/payload.rs:48-57`).
-  The moisture sensor takes `ts` from `SystemTime::now()` when it samples (`fak-esp/src/moisture.rs:125`).
+  The moisture sensor takes `ts` from `sntp::unix_secs()` when it samples (`fak-esp/src/moisture.rs`).
 - `network::setup` blocks on WiFi, then on SNTP (30 s), then on the broker (30 s), and every failure restarts the device (`fak-esp/src/network.rs`, `boot.rs:107-131`).
   So with the broker down, a reboot enters a restart loop that takes no readings at all.
 - `wifi::monitor` returns `LinkDown` (`E-1B`) after the link stays down for `DOWN_LIMIT`, which restarts the device (`fak-esp/src/wifi.rs:229-262`).
