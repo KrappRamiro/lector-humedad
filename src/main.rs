@@ -22,7 +22,7 @@ use fak_esp::{
     mqtt, network, restart, tasks, wifi,
 };
 
-// TODO: This calibration should instead be capable of being modified on runtime via MQTT, and not a const
+// TODO: This calibration should instead be capable of being modified on runtime via MQTT, and not a const (issue #23)
 const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309, 780) {
     Ok(calibration) => calibration,
     Err(_) => panic!("Moisture sensor 01: dry reading must be above wet reading"),
