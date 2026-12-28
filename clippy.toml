@@ -1,2 +1,7 @@
 # Esto hace que clippy no hinche los huevos en los comentarios para poner "WiFi" en backticks
 doc-valid-idents = ["WiFi", ".."]
+
+# The main task has an 8 KiB stack and a thread gets 4 KiB, so clippy flags stack arrays over 1 KiB.
+array-size-threshold = 1024
+# A failed unwrap in a test is just a failed test.
+allow-unwrap-in-tests = true

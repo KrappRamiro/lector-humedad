@@ -39,6 +39,10 @@ tm1637-embedded-hal = { version = "0.5.4", features = ["ack"] }
 # `priority` lets a single lint of the group be allowed below.
 pedantic = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "warn"
+# A panic restarts the device without a code on the display. Tests may unwrap (`clippy.toml`).
+unwrap_used = "warn"
+# Flags `let _ = result;`, which drops an error without a trace.
+let_underscore_must_use = "warn"
 
 [workspace.lints.rust]
 # Flags `let _ = value;` on types with `Drop` (such as `EspSntp` or `EspWifi`):

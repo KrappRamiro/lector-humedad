@@ -444,6 +444,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "each closure is only an exhaustive match, never called"
+    )]
     fn all_lists_every_variant() {
         // Each match names every variant and has no `_` arm.
         // A new variant breaks the build at its match, so update that area's count below and its `ALL`.

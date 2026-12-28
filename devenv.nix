@@ -73,6 +73,10 @@ in
     pkgs.libffi
     pkgs.openssl
     pkgs.libusb1
+
+    # Used by the gate
+    pkgs.cargo-hack
+    pkgs.jq
   ];
 
   enterShell = ''
@@ -89,6 +93,11 @@ in
     #
     # This line gives bindgen the libclang that esp-clang no longer ships:
     export LIBCLANG_PATH="${pkgs.libclang.lib}/lib"
+
+    protect-esp-python
+
+    # Git runs the tracked hooks in .githooks, so every clone gets them on its first shell.
+    git config core.hooksPath .githooks
 
     echo "🦀 Rust Toolchain provided by Nix (fenix)!"
     rustc --version
@@ -111,6 +120,58 @@ in
       clippy-pedantic --fix --allow-dirty "$@"
     '';
     description = "Run clippy-pedantic and apply its automatic fixes";
+  };
+
+  # ESP-IDF keeps its Python environments in ~/.espressif, and each one links to the Python in /nix/store that created it.
+  # Nix can't see that link, so after a `devenv update` moves Python, its garbage collection deletes the old one and breaks the environment.
+  # A garbage collection root tells Nix that the environment uses that Python.
+  # The root lives inside the environment: when ESP-IDF deletes the folder, the root goes with it and Nix can free that Python.
+  scripts.protect-esp-python = {
+    exec = ''
+      set -euo pipefail
+      shopt -s nullglob
+      for link in "$HOME"/.espressif/python_env/*/bin/python3; do
+        [ -L "$link" ] || continue
+        environment=''${link%/bin/python3}
+        python=$(readlink "$link")
+        if [ ! -e "$python" ]; then
+          echo "warning: $environment links to a Python that no longer exists, so the next ESP-IDF build fails." >&2
+          echo "Delete that folder and build: ESP-IDF creates it again." >&2
+          continue
+        fi
+        [[ "$python" == /nix/store/* ]] || continue
+        package=/nix/store/$(cut -d/ -f4 <<<"$python")
+        root=$environment/.nix-gc-root
+        if [ "$(readlink "$root" || true)" != "$package" ]; then
+          nix-store --add-root "$root" --realise "$package" >/dev/null
+        fi
+      done
+    '';
+    description = "Keep Nix from deleting the Python that ESP-IDF uses";
+  };
+
+  # Fails if a line of sdkconfig.defaults is missing from the configuration that ESP-IDF generated.
+  # ESP-IDF ignores an unknown or misspelled key, so without this check the build passes with the default value.
+  # Cargo names the output folder of the build in use, because old ones stay in `target/`.
+  scripts.check-sdkconfig = {
+    exec = ''
+      set -euo pipefail
+      out=$(cargo build --release --locked --message-format=json \
+        | jq -r 'select(.reason == "build-script-executed" and (.package_id | contains("esp-idf-sys"))) | .out_dir')
+      generated=$out/sdkconfig
+      if [ ! -f "$generated" ]; then
+        echo "error: no generated sdkconfig in '$out'" >&2
+        exit 1
+      fi
+      missing=$(grep -E '^(CONFIG_|# CONFIG_.* is not set)' sdkconfig.defaults | grep -vxFf "$generated" || true)
+      if [ -n "$missing" ]; then
+        echo "error: ESP-IDF did not apply these lines of sdkconfig.defaults:" >&2
+        echo "$missing" >&2
+        exit 1
+      fi
+      echo "sdkconfig: every line of sdkconfig.defaults was applied"
+    '';
+    description = "Check that ESP-IDF applied every line of sdkconfig.defaults";
   };
 
   # Fails if the release firmware doesn't fit in the space it gets in flash.
@@ -139,15 +200,18 @@ in
     set -e
     cargo fmt --all -- --check
     cargo test-core --locked
-    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-    cargo clippy -p fak-esp --no-default-features --locked -- -D warnings
+    # Everything that compiles for the device uses `--release`, like the firmware, because another profile compiles ESP-IDF again.
+    cargo clippy --release --workspace --all-targets --all-features --locked -- -D warnings
+    # Checks fak-esp with no features and with each one alone: `--all-features` hides code that needs a feature it doesn't declare.
+    cargo hack clippy --release -p fak-esp --each-feature --locked -- -D warnings
     # Clippy skips the examples in the docs, and test-core covers only fak-core.
     # The fak-esp examples are `no_run`: this compiles them for the device and runs nothing.
-    cargo test --doc -p fak-esp --all-features --locked
+    cargo test --release --doc -p fak-esp --all-features --locked
     # A link to a feature-gated item breaks only in some builds, so fak-esp is checked with and without its features.
-    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
-    RUSTDOCFLAGS="-D warnings" cargo doc -p fak-esp --no-deps --no-default-features --locked
+    RUSTDOCFLAGS="-D warnings" cargo doc --release --workspace --no-deps --all-features --locked
+    RUSTDOCFLAGS="-D warnings" cargo doc --release -p fak-esp --no-deps --no-default-features --locked
     cargo build --release --locked
+    check-sdkconfig
     check-firmware-size
   '';
 

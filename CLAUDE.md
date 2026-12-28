@@ -186,7 +186,13 @@ asking.
   A function named like a module in scope (`boot::network`) makes an ambiguous link that fails the doc build: write it as ``[`network`](fn@network)``.
   The gate builds the `fak-esp` docs with `--all-features` and with `--no-default-features` to catch both.
 - `--all-features` hides a broken no-feature build of `fak-esp`. The gate
-  runs a second clippy with `-p fak-esp --no-default-features`.
+  runs `cargo hack clippy --each-feature` on `fak-esp`: no features, each one alone, and all.
+- The gate compiles for the device only with `--release`, because another profile compiles ESP-IDF again.
+  It still compiles ESP-IDF three times: Cargo rebuilds it when the features of a shared dependency (`syn`) change with the packages and features selected.
+- ESP-IDF ignores an unknown or misspelled key in `sdkconfig.defaults`, and the build passes with the default value.
+  `check-sdkconfig` (in the gate) compares each line with the generated `sdkconfig`.
+- `.githooks/pre-push` runs the gate, and `enterShell` turns it on with `core.hooksPath`.
+  It checks the working tree, uncommitted changes included. A cold run takes about 5 minutes, so push in the background from an agent.
 - An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
   after a forced rerun (`touch sdkconfig.defaults`) is not a stale file:
   esp-idf-sys rewrites it only when its contents change and deletes it
@@ -198,10 +204,11 @@ asking.
   `devenv update` doesn't move the nightly: change the date and sha256 by hand, and only after the gate passes on the new one.
 - espflash flashes its own default partition table (app takes the whole flash) unless it gets `--partition-table`, and esp-idf-sys says not to set `CONFIG_PARTITION_TABLE_CUSTOM*` in `sdkconfig.defaults` (its README, "custom partitions.csv").
   A custom table goes only in the espflash runner flag.
-- On NixOS, the ESP-IDF build can fail with `No such file or directory: .../python_env/idf6.1_*/bin/python3` with no change here.
-  That Python is a link into `/nix/store` that nothing protects, so the weekly `nix-gc` can delete its target.
-  It shows only when esp-idf-sys rebuilds, because cached builds don't use it.
-  Fix: check that the link is broken, delete that `~/.espressif/python_env/idf6.1_*` folder and build; ESP-IDF creates it again.
+- The ESP-IDF Python environments in `~/.espressif/python_env` link to a Python in `/nix/store`, and Nix can't see that link.
+  After `devenv update` moved Python, the weekly `nix-gc` deleted the old one, and the next ESP-IDF build failed with `No such file or directory: .../python_env/idf6.1_*/bin/python3`.
+  ESP-IDF doesn't repair it, because `idf_tools.py` tests the link with `os.path.exists`, which is false for a broken link.
+  `protect-esp-python` (run by `enterShell`) registers a garbage collection root inside each environment, and warns when one is already broken.
+  Fix for a broken one: delete that folder and build.
 - `devenv test` needs a `cfg.toml`, and the machine may have none: write the made-up one from `.github/workflows/rust_ci.yml`, run the gate, then delete it.
 
 ### Debugging on the device
@@ -220,7 +227,7 @@ asking.
   Right after `espflash flash`, the first reset and `cat` can capture only the bootloader lines (about 500 bytes).
   Check the log size and run the reset and `cat` again.
 - A disconnected TM1637 fails `init` with `Ack` (`E-42`), because the driver's `ack` feature is on and DIO is open-drain with a pull-up.
-  In 0.5.3 `ack` reads the driver's own low on DIO and never fails, so the root `Cargo.toml` patches in the fix of JadKHaddad/tm1637#34 until it is released.
+  This needs tm1637-embedded-hal 0.5.4 or newer: in 0.5.3 `ack` reads the driver's own low on DIO and never fails.
   To test a missing display without touching wires, pass a free GPIO (GPIO7) as DIO.
 - `espflash flash` fails with `--no-stub` ("FlashEnd ... 0x1"). Flash
   without it.
