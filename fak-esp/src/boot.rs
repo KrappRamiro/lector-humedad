@@ -57,7 +57,7 @@ use crate::{
 /// The logger prints Debug lines for every module in [`logging::MODULES`] and every target in `device_targets`,
 /// the device's own log targets, such as the binary's crate name.
 /// Every other target prints only warnings and errors.
-/// The display needs pins from the peripherals, so a failure to take them can only be logged (`E-02`).
+/// The display needs pins from the peripherals, so a failure to take them can only be logged (`E-01`).
 ///
 /// # Panics
 ///

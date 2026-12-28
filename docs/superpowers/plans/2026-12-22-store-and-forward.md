@@ -214,7 +214,7 @@ Lines are exactly `R <boot> <seq> <final> <raw_ts> <name> <value>`, `A <boot> <o
 - Consumes: Tasks 3 to 5.
 - Produces:
   - `pub fn start(nvs: EspDefaultNvsPartition) -> Result<(StoreHandle, StoreLink), StoreError>`
-  - `pub fn boot::store(screen, buzzer) -> (StoreHandle, StoreLink, EspDefaultNvsPartition)`: takes NVS once (failure `E-04`, moved here from `boot::network`), calls `store::start` with a clone (failure `restart::fail`), and returns the partition for `boot::network`.
+  - `pub fn boot::store(screen, buzzer) -> (StoreHandle, StoreLink, EspDefaultNvsPartition)`: takes NVS once (failure `E-03`, moved here from `boot::network`), calls `store::start` with a clone (failure `restart::fail`), and returns the partition for `boot::network`.
   - `#[derive(Clone)] pub struct StoreHandle` with `pub fn append(&self, batch: Vec<(&'static str, Reading)>)`, `pub fn sntp_synced(&self)` (callable from the SNTP callback, never blocks), `pub fn failed(&self) -> impl Future<Output = StoreError> + '_`, `pub fn counters(&self) -> LossCounters`.
   - `pub struct StoreLink { pub live: Receiver<'static, CriticalSectionRawMutex, Ready, 16>, pub acks: Sender<'static, CriticalSectionRawMutex, ReadingId, 8>, pub requests: Sender<'static, CriticalSectionRawMutex, BacklogRequest, 1>, pub replies: Receiver<'static, CriticalSectionRawMutex, Option<Ready>, 1> }`, with `pub struct BacklogRequest { pub skip: Vec<ReadingId>, pub drain_ended: bool }`.
   - `#[derive(Debug, thiserror::Error)] pub enum StoreError { Mount(#[source] EspError), Write(#[source] JournalError<std::io::Error>), Thread(#[source] std::io::Error), BootId(#[source] EspError) }`; `StdFiles::Error` is `std::io::Error`. with `HasFault` mapping to `E-58`, `E-59`, `E-5A`, `E-5B`.

@@ -6,7 +6,7 @@ The restart comes at least 10 s after the failure.
 
 Not every failure can use every channel:
 
-- Before the buzzer is up, a failure is only logged: `E-02` and the buzzer's own codes, `E-50` to `E-52`.
+- Before the buzzer is up, a failure is only logged: `E-01` and the buzzer's own codes, `E-50` to `E-52`.
 - Before the display is up, a failure is logged and sounds, but doesn't show: the display's own codes, `E-40` to `E-42`.
 - Every later failure shows, sounds and is logged.
 
@@ -22,9 +22,9 @@ A host test checks that this file has one row for every code there.
 
 | Code | What it means | When it happens | What to check |
 |---|---|---|---|
-| `E-02` | Taking the peripherals failed. Only logged. | First step of `main`. `Peripherals::take` fails only if something took them before. | A code change that takes the peripherals twice. |
-| `E-03` | Taking the system event loop failed. | At boot, before WiFi. | A code change that takes the event loop twice, or the ESP-IDF error in the serial log. |
-| `E-04` | Taking the default NVS partition failed. | At boot, before WiFi. A full partition, or one from a newer version, is erased and kept, so it doesn't cause this. | A code change that takes the partition twice, or a flash error in the serial log. |
+| `E-01` | Taking the peripherals failed. Only logged. | First step of `main`. `Peripherals::take` fails only if something took them before. | A code change that takes the peripherals twice. |
+| `E-02` | Taking the system event loop failed. | At boot, before WiFi. | A code change that takes the event loop twice, or the ESP-IDF error in the serial log. |
+| `E-03` | Taking the default NVS partition failed. | At boot, before WiFi. A full partition, or one from a newer version, is erased and kept, so it doesn't cause this. | A code change that takes the partition twice, or a flash error in the serial log. |
 
 ## WiFi errors, `E-10` to `E-1F`
 

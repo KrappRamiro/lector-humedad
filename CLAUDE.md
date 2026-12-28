@@ -216,7 +216,7 @@ asking.
 - `main()` in `main.rs` sets up the buzzer, then the TM1637, right after
   taking the peripherals, so almost every failure shows its `E-` code
   (table in `fak-core/src/fault.rs`) and sounds it in Morse, three times.
-  `E-40` to `E-42` (the display itself) only sound. `E-02` (taking the
+  `E-40` to `E-42` (the display itself) only sound. `E-01` (taking the
   peripherals) and `E-50` to `E-52` (the buzzer) can only be logged, so a
   dark and silent board means one of those, or wiring or power.
   On the display, `b` and `d` stand for the hex digits B and D. For the cause, read the serial log:

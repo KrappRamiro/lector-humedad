@@ -91,11 +91,11 @@ pub trait HasFault {
 /// Boot steps that run before the network, `E-01` to `E-0F`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootFault {
-    /// Taking the peripherals, `E-02`.
+    /// Taking the peripherals, `E-01`.
     Peripherals,
-    /// Taking the system event loop, `E-03`.
+    /// Taking the system event loop, `E-02`.
     EventLoop,
-    /// Taking the default NVS partition, `E-04`.
+    /// Taking the default NVS partition, `E-03`.
     Nvs,
 }
 
@@ -107,9 +107,9 @@ impl BootFault {
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
-            Self::Peripherals => 0x02,
-            Self::EventLoop => 0x03,
-            Self::Nvs => 0x04,
+            Self::Peripherals => 0x01,
+            Self::EventLoop => 0x02,
+            Self::Nvs => 0x03,
         }
     }
 }
@@ -410,9 +410,9 @@ mod tests {
 
     #[test]
     fn table_codes() {
-        assert_eq!(BootFault::Peripherals.code(), 0x02);
-        assert_eq!(BootFault::EventLoop.code(), 0x03);
-        assert_eq!(BootFault::Nvs.code(), 0x04);
+        assert_eq!(BootFault::Peripherals.code(), 0x01);
+        assert_eq!(BootFault::EventLoop.code(), 0x02);
+        assert_eq!(BootFault::Nvs.code(), 0x03);
         assert_eq!(WifiFault::CreateDriver.code(), 0x10);
         assert_eq!(WifiFault::WrapDriver.code(), 0x11);
         assert_eq!(WifiFault::SsidTooLong.code(), 0x12);
@@ -509,7 +509,7 @@ mod tests {
 
     #[test]
     fn displays_two_uppercase_hex_digits() -> Result<(), DeviceFaultError> {
-        assert_eq!(Fault::Boot(BootFault::Nvs).to_string(), "E-04");
+        assert_eq!(Fault::Boot(BootFault::Nvs).to_string(), "E-03");
         assert_eq!(Fault::Wifi(WifiFault::Associate).to_string(), "E-17");
         assert_eq!(Fault::Wifi(WifiFault::LinkLost).to_string(), "E-1B");
         assert_eq!(Fault::Device(DeviceFault::new(0xFB)?).to_string(), "E-FB");
