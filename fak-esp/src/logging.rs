@@ -10,6 +10,8 @@ use log::LevelFilter;
 pub const MODULES: &[&str] = &[
     "fak_esp::adc",
     "fak_esp::boot",
+    "fak_esp::device_config",
+    "fak_esp::diagnostics",
     "fak_esp::display",
     "fak_esp::display::tm1637",
     "fak_esp::logging",

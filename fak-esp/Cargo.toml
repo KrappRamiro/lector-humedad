@@ -37,6 +37,8 @@ tm1637 = ["dep:tm1637-embedded-hal"]
 moisture = []
 # The buzzer that sounds the fault code in Morse, `buzzer`: active or passive.
 buzzer = []
+# Logs the free stack and heap on the serial port, `diagnostics`. For development only.
+diagnostics = []
 
 [lints]
 workspace = true

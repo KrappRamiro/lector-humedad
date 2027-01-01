@@ -7,6 +7,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Only `device_config` parses JSON. `raw_value` lets it skip a part it doesn't know without recursion.
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
 thiserror.workspace = true
 
 [lints]

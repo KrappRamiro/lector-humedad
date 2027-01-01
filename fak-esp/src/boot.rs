@@ -9,7 +9,8 @@
 //! 1. [`start`] installs the logger, sets the log levels and takes the peripherals. A failure here can only be logged.
 //! 2. The device builds its buzzer from the peripherals, and restarts with [`restart::fail_early`] if that fails.
 //! 3. [`screen`] brings up the display. A failure here sounds its code on the buzzer.
-//! 4. [`network`](fn@network) runs with the display up, so its failures show and sound the code.
+//! 4. [`nvs`] takes the flash storage for settings, which the network and the device share.
+//! 5. [`network`](fn@network) runs with the display up, so its failures show and sound the code.
 //!
 //! The buzzer type, the display pins and the brightness belong to the device, so the device builds them and passes them in.
 //!
@@ -29,7 +30,8 @@
 //!     &mut buzzer,
 //!     Tm1637Screen::new(peripherals.pins.gpio5, peripherals.pins.gpio6, Brightness::L5),
 //! );
-//! let network = boot::network(&mut screen, &mut buzzer, config, peripherals.modem);
+//! let nvs = boot::nvs(&mut screen, &mut buzzer);
+//! let network = boot::network(&mut screen, &mut buzzer, config, peripherals.modem, nvs);
 //! # }
 //! ```
 
@@ -92,15 +94,29 @@ where
     screen
 }
 
-/// Takes the system event loop and the default NVS partition, then runs [`network::setup`].
+/// Takes the default NVS partition, the flash storage for small settings. Call it once.
+/// Clone the result to share it: the WiFi driver keeps its RF calibration data there, and [`SettingsStore`](crate::device_config::SettingsStore) the device's settings.
+pub fn nvs(screen: &mut impl Draw, buzzer: &mut impl Beeper) -> EspDefaultNvsPartition {
+    EspDefaultNvsPartition::take().unwrap_or_else(|e| {
+        restart::fail_with_code(
+            screen,
+            buzzer,
+            Fault::Boot(BootFault::Nvs),
+            &anyhow::Error::new(e).context("taking the default NVS partition"),
+        )
+    })
+}
+
+/// Takes the system event loop, then runs [`network::setup`].
 ///
-/// NVS holds the RF calibration data that the WiFi driver reads.
+/// `nvs` comes from [`nvs`].
 /// See [`network::setup`] for what the returned [`Network`] holds.
 pub fn network(
     screen: &mut impl Draw,
     buzzer: &mut impl Beeper,
     config: &network::Config<'_>,
     modem: Modem<'static>,
+    nvs: EspDefaultNvsPartition,
 ) -> &'static mut Network {
     let sysloop = EspSystemEventLoop::take().unwrap_or_else(|e| {
         restart::fail_with_code(
@@ -108,14 +124,6 @@ pub fn network(
             buzzer,
             Fault::Boot(BootFault::EventLoop),
             &anyhow::Error::new(e).context("taking the system event loop"),
-        )
-    });
-    let nvs = EspDefaultNvsPartition::take().unwrap_or_else(|e| {
-        restart::fail_with_code(
-            screen,
-            buzzer,
-            Fault::Boot(BootFault::Nvs),
-            &anyhow::Error::new(e).context("taking the default NVS partition"),
         )
     });
     network::setup(config, modem, sysloop, Some(nvs))

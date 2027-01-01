@@ -1,6 +1,7 @@
 //! The logic of the firmware that doesn't touch hardware, so it can be tested on the PC.
 #![forbid(unsafe_code)]
 pub mod cfg;
+pub mod device_config;
 pub mod fault;
 pub mod gauge;
 pub mod host;

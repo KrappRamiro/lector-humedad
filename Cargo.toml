@@ -19,7 +19,7 @@ members = [
 [workspace.package]
 edition = "2024"
 rust-version = "1.99"
-repository = "https://github.com/KrappRamiro/lector-humedad"
+repository = "https://github.com/KrappRamiro/fak-firmware"
 publish = false  # device firmware, not published to crates.io
 
 [workspace.dependencies]
@@ -79,6 +79,10 @@ fak-esp = {
   features = ["tm1637", "moisture", "buzzer"],
 }
 # ---
+
+[features]
+# Logs the free stack and heap: `cargo run --release --features diagnostics`.
+diagnostics = ["fak-esp/diagnostics"]
 
 [build-dependencies]
 embuild = "0.33"

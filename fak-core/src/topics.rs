@@ -20,9 +20,9 @@
 //! );
 //!
 //! // `parse_command` is the reverse of `command`, and it ignores other devices.
-//! let topic = topics.command("calibrate");
-//! assert_eq!(topics.parse_command(&topic), Some("calibrate"));
-//! assert_eq!(topics.parse_command("fak/v1/devices/other/commands/calibrate"), None);
+//! let topic = topics.command("pump");
+//! assert_eq!(topics.parse_command(&topic), Some("pump"));
+//! assert_eq!(topics.parse_command("fak/v1/devices/other/actionables/pump/command"), None);
 //! ```
 
 use core::fmt::Display;
@@ -91,81 +91,97 @@ impl Topics {
         format!("fak/v1/devices/{}/readings/{name}", self.device_id)
     }
 
-    /// Topic of one command sent to the device, `fak/v1/devices/{device_id}/commands/{name}`.
+    /// Topic where the device receives commands for one actionable, such as a pump:
+    /// `fak/v1/devices/{device_id}/actionables/{actionable}/command`.
     #[must_use]
-    pub fn command(&self, name: &str) -> String {
-        format!("fak/v1/devices/{}/commands/{name}", self.device_id)
+    pub fn command(&self, actionable: &str) -> String {
+        format!(
+            "fak/v1/devices/{}/actionables/{actionable}/command",
+            self.device_id
+        )
     }
 
-    /// The `{name}` segment of `topic` when it is a command topic of this device, else `None`.
-    /// An empty name, or a name that holds another `/`, is not a command.
+    /// Topic of the retained document with the settings someone wants the device to use.
+    #[must_use]
+    pub fn config_desired(&self) -> String {
+        format!("fak/v1/devices/{}/config/desired", self.device_id)
+    }
+
+    /// Topic of the retained document where the device says which settings it uses.
+    #[must_use]
+    pub fn config_reported(&self) -> String {
+        format!("fak/v1/devices/{}/config/reported", self.device_id)
+    }
+
+    /// The `{actionable}` segment of `topic` when it is a command topic of this device, else `None`.
+    /// An empty segment, or one that holds another `/`, is not an actionable.
     #[must_use]
     pub fn parse_command<'t>(&self, topic: &'t str) -> Option<&'t str> {
-        let name = topic
+        let actionable = topic
             .strip_prefix("fak/v1/devices/")?
             .strip_prefix(self.device_id.as_str())?
-            .strip_prefix("/commands/")?;
-        is_command_name(name).then_some(name)
+            .strip_prefix("/actionables/")?
+            .strip_suffix("/command")?;
+        is_actionable_id(actionable).then_some(actionable)
     }
 }
 
-/// Whether `name` can be a command name: not empty, and without `/`, `+` or `#`.
+/// Whether `id` can name an actionable: not empty, and without `/`, `+` or `#`.
 /// A `/` would add a topic level, and `+` or `#` would make the subscribe filter a wildcard.
 #[must_use]
-pub const fn is_command_name(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    if bytes.is_empty() {
+pub const fn is_actionable_id(id: &str) -> bool {
+    if id.is_empty() {
         return false;
     }
     // A `while` loop, because `for` and iterators are not allowed in a `const fn`.
     // Checking bytes is enough: in UTF-8 these ASCII bytes never appear inside another character.
-    let mut i = 0;
-    while i < bytes.len() {
-        if matches!(bytes[i], b'/' | b'+' | b'#') {
+    let mut remaining = id.as_bytes();
+    while let [byte, rest @ ..] = remaining {
+        if matches!(*byte, b'/' | b'+' | b'#') {
             return false;
         }
-        i += 1;
+        remaining = rest;
     }
     true
 }
 
-/// The command names a device accepts, each one a valid command name (see [`is_command_name`]).
+/// The actionables a device has, each one a valid ID (see [`is_actionable_id`]).
 ///
-/// [`CommandNames::new`] is a `const fn`, so an invalid name in a `const` fails the build instead of restarting the device.
+/// [`ActionableIds::new`] is a `const fn`, so an invalid ID in a `const` fails the build instead of restarting the device.
 ///
 /// ```
-/// use fak_core::topics::CommandNames;
+/// use fak_core::topics::ActionableIds;
 ///
-/// const COMMANDS: CommandNames = match CommandNames::new(&["ping", "relay-on"]) {
-///     Some(commands) => commands,
-///     None => panic!("a command name is empty or holds `/`, `+` or `#`"),
+/// const ACTIONABLES: ActionableIds = match ActionableIds::new(&["pump", "light"]) {
+///     Some(ids) => ids,
+///     None => panic!("an actionable ID is empty or holds `/`, `+` or `#`"),
 /// };
-/// assert_eq!(COMMANDS.names(), ["ping", "relay-on"]);
-/// assert!(CommandNames::new(&["led/on"]).is_none());
+/// assert_eq!(ACTIONABLES.ids(), ["pump", "light"]);
+/// assert!(ActionableIds::new(&["led/on"]).is_none());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CommandNames(&'static [&'static str]);
+pub struct ActionableIds(&'static [&'static str]);
 
-impl CommandNames {
-    /// No commands: the device subscribes to nothing.
+impl ActionableIds {
+    /// No actionables: the device receives no commands.
     pub const NONE: Self = Self(&[]);
 
-    /// The names in `names`, or `None` if one of them is not a valid command name.
+    /// The IDs in `ids`, or `None` if one of them is not valid.
     #[must_use]
-    pub const fn new(names: &'static [&'static str]) -> Option<Self> {
-        let mut i = 0;
-        while i < names.len() {
-            if !is_command_name(names[i]) {
+    pub const fn new(ids: &'static [&'static str]) -> Option<Self> {
+        let mut remaining = ids;
+        while let [id, later_ids @ ..] = remaining {
+            if !is_actionable_id(id) {
                 return None;
             }
-            i += 1;
+            remaining = later_ids;
         }
-        Some(Self(names))
+        Some(Self(ids))
     }
 
-    /// The names, in the order given to [`CommandNames::new`].
+    /// The IDs, in the order given to [`ActionableIds::new`].
     #[must_use]
-    pub const fn names(self) -> &'static [&'static str] {
+    pub const fn ids(self) -> &'static [&'static str] {
         self.0
     }
 }
@@ -228,7 +244,28 @@ mod tests {
     fn command_topic_layout() {
         assert_eq!(
             fixture_topics().command("ping"),
-            "fak/v1/devices/a0b7653f1c22/commands/ping"
+            "fak/v1/devices/a0b7653f1c22/actionables/ping/command"
+        );
+    }
+
+    #[test]
+    fn config_topic_layout() {
+        let topics = fixture_topics();
+        assert_eq!(
+            topics.config_desired(),
+            "fak/v1/devices/a0b7653f1c22/config/desired"
+        );
+        assert_eq!(
+            topics.config_reported(),
+            "fak/v1/devices/a0b7653f1c22/config/reported"
+        );
+    }
+
+    #[test]
+    fn parse_command_of_the_result_topic_is_none() {
+        assert_eq!(
+            fixture_topics().parse_command("fak/v1/devices/a0b7653f1c22/actionables/ping/result"),
+            None
         );
     }
 
@@ -252,31 +289,28 @@ mod tests {
     }
 
     #[test]
-    fn valid_command_names() {
-        assert!(is_command_name("ping"));
-        assert!(is_command_name("relay-on"));
+    fn valid_actionable_ids() {
+        assert!(is_actionable_id("ping"));
+        assert!(is_actionable_id("relay-on"));
     }
 
     #[test]
-    fn command_names_reject_an_invalid_name() {
-        assert!(CommandNames::new(&["ping", "a+b"]).is_none());
-        assert!(CommandNames::new(&[""]).is_none());
+    fn actionable_ids_reject_an_invalid_one() {
+        assert!(ActionableIds::new(&["ping", "a+b"]).is_none());
+        assert!(ActionableIds::new(&[""]).is_none());
     }
 
     #[test]
-    fn command_names_keep_valid_names() {
-        let commands = CommandNames::new(&["ping", "relay-on"]);
-        assert_eq!(
-            commands.map(CommandNames::names),
-            Some(&["ping", "relay-on"][..])
-        );
-        assert_eq!(CommandNames::NONE.names(), [""; 0]);
+    fn actionable_ids_keep_valid_ones() {
+        let ids = ActionableIds::new(&["ping", "relay-on"]);
+        assert_eq!(ids.map(ActionableIds::ids), Some(&["ping", "relay-on"][..]));
+        assert_eq!(ActionableIds::NONE.ids(), [""; 0]);
     }
 
     #[test]
-    fn invalid_command_names() {
+    fn invalid_actionable_ids() {
         for name in ["", "led/on", "a+b", "#"] {
-            assert!(!is_command_name(name), "{name:?}");
+            assert!(!is_actionable_id(name), "{name:?}");
         }
     }
 

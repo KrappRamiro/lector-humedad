@@ -133,7 +133,8 @@ readings,  data, littlefs, 0x390000, 0x70000
 ```
 
 - `nvs` shrinks from espflash's 24 KB to 16 KB, so it no longer overlaps `otadata`.
-  Its old pages may no longer be valid: `EspDefaultNvsPartition::take` erases and reinitializes NVS on `NO_FREE_PAGES` or `NEW_VERSION_FOUND` (`esp-idf-svc-0.54.2/src/nvs.rs:91-98`), and the WiFi credentials come from `cfg.toml`, so nothing is lost that matters.
+  Its old pages may no longer be valid: `EspDefaultNvsPartition::take` erases and reinitializes NVS on `NO_FREE_PAGES` or `NEW_VERSION_FOUND` (`esp-idf-svc-0.54.2/src/nvs.rs:91-98`), and the WiFi credentials come from `cfg.toml`, so only the saved calibration of each sensor can be lost.
+  After that flash, check that `defaults` in `config/reported` is empty; a retained `config/desired` restores it alone.
 - `ota_0` and `ota_1` are 1.75 MB each and start on 64 KB boundaries.
   The app is 1.32 MB today, which leaves 28 % of the slot free.
   Until OTA exists the bootloader boots `ota_0`, and `ota_1` stays empty.
@@ -353,7 +354,7 @@ impl StoreHandle {
 
 - `wifi::connect` starts the driver, reads the MAC (needed for the device ID), starts one association attempt and returns without waiting.
   `Associate`, `IpAddress` and `IpInfo` (`E-17` to `E-19` today) are no longer produced.
-- `wifi::monitor` never returns `LinkDown`; if its task ever ends, that is a bug with its own code, `TaskFault::WifiMonitor` (`E-83`).
+- `wifi::monitor` never returns `LinkDown`; if its task ever ends, that is a bug with its own code, `TaskFault::WifiMonitor` (`E-84`).
   It keeps reconnecting with a back-off from 5 s up to 60 s, and `WifiLinkMonitor` loses its `Restart` action.
 - `sntp::start` starts the client with the sync callback (section 7) and returns at once.
 - `mqtt::start` starts the client and returns; nothing calls `wait_connected` during boot.

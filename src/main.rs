@@ -5,15 +5,17 @@ mod config;
 
 use embassy_time::Duration;
 use fak_core::{
+    device_config::{CalibrationSlot, CalibrationSlots},
     fault::TaskFault,
     gauge::{Gauge, LatestGauge},
     moisture::Calibration,
-    topics::CommandNames,
+    topics::ActionableIds,
     tx_power::TxPower,
 };
 use fak_esp::{
     adc, boot,
     buzzer::PassiveBuzzer,
+    device_config::{self, SettingsStore},
     display::{
         self,
         tm1637::{Brightness, Tm1637Screen},
@@ -22,10 +24,15 @@ use fak_esp::{
     mqtt, network, restart, tasks, wifi,
 };
 
-// TODO: This calibration should instead be capable of being modified on runtime via MQTT, and not a const (issue #23)
-const MOISTURE_SENSOR_01_CALIBRATION: Calibration = match Calibration::new(2309, 780) {
+/// The name of the moisture sensor, in its topic and in its saved calibration.
+const MOISTURE_SENSOR_01: &str = "moisture-01";
+
+/// The calibration of a device that has none saved.
+/// It was measured without the ADC's factory calibration and converted by formula, so it is approximate.
+/// Each sensor unit needs its own, sent over MQTT on `config/desired`, which the device saves.
+const MOISTURE_SENSOR_01_DEFAULT_CALIBRATION: Calibration = match Calibration::new(2536, 879) {
     Ok(calibration) => calibration,
-    Err(_) => panic!("Moisture sensor 01: dry reading must be above wet reading"),
+    Err(_) => panic!("Moisture sensor 01: the default calibration is not valid"),
 };
 
 /// Modules of this binary that print Debug-level logs.
@@ -77,8 +84,8 @@ const NETWORK: network::Config<'static> = network::Config {
         password: config::MQTT_PASSWORD,
     },
     wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
-    // lector-humedad has no commands yet.
-    commands: CommandNames::NONE,
+    // lector-humedad has nothing to switch on or off.
+    actionables: ActionableIds::NONE,
 };
 
 fn main() {
@@ -112,7 +119,9 @@ fn main() {
     log::info!("MQTT host: {}", config::MQTT_HOST);
     log::info!("WiFi SSID: {}", config::WIFI_SSID);
 
-    let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem);
+    let nvs = boot::nvs(&mut screen, &mut buzzer);
+    let settings = SettingsStore::open(nvs.clone());
+    let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem, nvs);
 
     let adc1 =
         adc::adc1(peripherals.adc1).unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
@@ -127,20 +136,35 @@ fn main() {
     // See https://www.espboards.dev/blog/esp32-strapping-pins/
     // See https://esp32.com/viewtopic.php?p=83835
 
-    let moisture_gauge = LatestGauge::new("moisture-01");
+    let moisture_gauge = LatestGauge::new(MOISTURE_SENSOR_01);
+    // The voltage of the same sensor, for the person who calibrates it.
+    let moisture_mv_gauge = LatestGauge::new("moisture-01-mv");
+    // One slot per calibrated sensor.
+    // The `const` block makes a repeated name, or one that can't be saved, fail the build.
+    let calibrations = const {
+        CalibrationSlots::new([CalibrationSlot::new(
+            MOISTURE_SENSOR_01,
+            MOISTURE_SENSOR_01_DEFAULT_CALIBRATION,
+        )])
+    };
+    let [moisture_calibration] = calibrations.each();
+    settings.load(&calibrations);
     let mut moisture_sensor = MoistureSensor::new(
-        MOISTURE_SENSOR_01_CALIBRATION,
+        moisture_calibration,
         peripherals.pins.gpio0,
         &adc1,
         Duration::from_millis(100),
     )
     .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
-    let gauges: [&dyn Gauge; 1] = [&moisture_gauge];
+    let gauges: [&dyn Gauge; 2] = [&moisture_gauge, &moisture_mv_gauge];
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
     // Each task's exit carries its own code.
     let exit = tasks::run_until_exit([
-        tasks::forever(TaskFault::Sensor, moisture_sensor.run(&moisture_gauge)),
+        tasks::forever(
+            TaskFault::Sensor,
+            moisture_sensor.run(&moisture_gauge, &moisture_mv_gauge),
+        ),
         tasks::forever(
             TaskFault::Display,
             display::display_loop(&moisture_gauge, &mut screen),
@@ -148,6 +172,10 @@ fn main() {
         tasks::forever(
             TaskFault::Publish,
             mqtt::publish_loop(&gauges, &network.mqtt, PUBLISH_INTERVAL),
+        ),
+        tasks::forever(
+            TaskFault::Config,
+            device_config::config_loop(&network.mqtt, &calibrations, &settings),
         ),
         tasks::until_error(wifi::monitor(&mut network.wifi)),
     ]);

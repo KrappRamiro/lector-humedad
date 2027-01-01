@@ -40,6 +40,12 @@ impl From<u8> for Value {
     }
 }
 
+impl From<u16> for Value {
+    fn from(v: u16) -> Self {
+        Value::Integer(i32::from(v))
+    }
+}
+
 impl From<bool> for Value {
     fn from(v: bool) -> Self {
         Value::Bool(v)
@@ -67,7 +73,7 @@ pub trait Gauge {
 /// A gauge that holds the latest reading of one sensor.
 ///
 /// A sensor task stores each reading with [`LatestGauge::store`], and the display and publish tasks read it through [`Gauge`].
-/// What the sensor measures before converting (for example millivolts) stays inside the sensor and is never stored here.
+/// One gauge holds one quantity. What the sensor measures before converting, such as millivolts, goes in a gauge of its own.
 /// A new quantity, such as a temperature, is a new [`Value`] variant, not a new gauge type.
 ///
 /// It is not `Sync`: the tasks that share it run inside one `block_on`, on one thread.

@@ -8,9 +8,11 @@ but is rusty, and is relearning embedded and ESP32 concepts.
 
 - `src/` holds only `main.rs` and `config.rs` (plus `build.rs` at the root).
   Reusable firmware code is in the `fak-esp` crate, and pure logic with host tests is in `fak-core`.
-- `fak-esp` features: `tm1637` (display driver), `moisture` (sensor) and `buzzer` (active or passive buzzer).
+- `fak-esp` features: `tm1637` (display driver), `moisture` (sensor), `buzzer` (active or passive buzzer) and `diagnostics`.
+  `diagnostics` is off by default and logs the free stack and heap: `cargo run --release --features diagnostics`.
+  Put a new measurement for the developer in `fak_esp::diagnostics`, not in a temporary log line.
   Outside `fak_esp::boot`, the library never restarts the device and never takes a peripheral singleton.
-  `boot` runs the shared boot steps for `main.rs` (`start`, `screen`, `network`); the buzzer and the display are built in `main.rs` and passed in.
+  `boot` runs the shared boot steps for `main.rs` (`start`, `screen`, `nvs`, `network`); the buzzer and the display are built in `main.rs` and passed in.
   Elsewhere `main.rs` decides, with `restart::fail` (shows the code, sounds it in Morse, then restarts), `restart::fail_sounding` (buzzer up, display not yet) or `restart::fail_early` (before the buzzer is up).
   These take an error implementing `fak_core::fault::HasFault`, which every public `fak-esp` error does.
   Each has a `_with_code` form (`restart::fail_with_code`) that takes the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
@@ -19,10 +21,15 @@ but is rusty, and is relearning embedded and ESP32 concepts.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::until_error(wifi::monitor(...))`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
 - A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.
-- The device ID never changes, so `fak_core::topics::Topics` owns it and builds every topic (`topics.availability()`, `reading(name)`, `command(name)`), and `parse_command(topic)` reads one back.
+- The device ID never changes, so `fak_core::topics::Topics` owns it and builds every topic (`topics.availability()`, `reading(name)`, `command(actionable)`, `config_desired()`), and `parse_command(topic)` reads one back.
   `network::setup` builds it from the MAC and keeps it in `Network::topics`. Build topics through `Topics`; don't format `fak/v1/devices/...` strings by hand.
-- MQTT commands arrive on `fak/v1/devices/{device_id}/commands/{name}`.
-  A device lists the names it accepts in `network::Config::commands`, a `CommandNames` built in a `const` so an invalid name fails the build, and reads them with `MqttHandle::receive_command`.
+- Topics and payloads follow the contract in `../fak-docs/docs/mqtt/organizacion-topicos.md`. Change it there first.
+- Actions arrive on `actionables/{actionable}/command`, and settings on `config/desired`.
+  A device lists its actionables in `network::Config::actionables`, an `ActionableIds` built in a `const` so an invalid one fails the build, and reads their commands with `MqttHandle::receive_command`.
+- Every device runs `device_config::config_loop`, which answers each `config/desired` on `config/reported`, with a reason for each part it refuses.
+  The rules are in `fak_core::device_config`, with host tests; `fak_esp::device_config` only saves (NVS namespace `fak_cal`) and publishes.
+  A new setting follows that split, and its document must be parsed without recursion: a retained one that overflows the stack would restart the device on every boot.
+- A sensor borrows its `CalibrationSlot`, from the `CalibrationSlots` of the device, which fails the build on a repeated name. The constant in `main.rs` is only the default of a device with nothing saved.
 - Future devices go in this workspace, one binary crate each.
   `lector-humedad` stays the root package for now.
 - The project uses `std` and won't move to `no_std`.
@@ -58,6 +65,8 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Context7 can show a newer version than the one compiled here.
 - Imports go through `esp_idf_svc::hal::...` and `esp_idf_svc::sys::...`.
   The project depends only on `esp-idf-svc`, which re-exports both.
+- Read the `Default` of a driver's config struct before writing `..Default::default()`.
+  It hid `Calibration::None` in the ADC, and the device published millivolts that were up to 11 % off.
 - Use the `std-training` examples for idiomatic style. Adapt them, don't
   copy them.
 - When the next step is clear and reversible (edit `cfg.toml`, build, flash,
@@ -106,9 +115,11 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
    - Wiring: VCC to 3.3V, GND to GND, AOUT to GPIO0. Its output stays in
      0 to 3.0 V with either 3.3 V or 5 V supply.
    - Rust: ADC oneshot API (`AdcDriver` and `AdcChannelDriver`), `DB_12`
-     attenuation (about 0 to 3.6 V).
-   - Calibrate each unit by reading dry and wet values. Never hardcode a
-     moisture threshold.
+     attenuation and the curve-fitting calibration, which uses the chip's factory values.
+     Its accuracy is specified up to 2500 mV (ESP32-C3 datasheet, table 5-6).
+     Above that it saturates at a voltage that depends on the chip: Espressif measured 2890 mV on one (https://developer.espressif.com/blog/2025/08/adc-performance/).
+   - Calibrate each unit over MQTT: read `moisture-01-mv` dry and wet, then send `config/desired` (steps in the contract page).
+     Never hardcode a moisture threshold.
    - Code: `fak-esp/src/moisture.rs`.
 2. **TM1637 4-digit 7-segment display.** TM1637 uses its own 2-wire CLK/DIO
    protocol. It is not I2C: don't use the I2C driver.
@@ -129,13 +140,8 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
 
 ## Local MQTT broker
 
-The broker is the Mosquitto service of the `fak-supporting` stack,
-`/home/krapp/dev/fak/fak-supporting`. Read broker facts there instead of
-asking.
+The broker is the Mosquitto service of `../fak-supporting`. Read broker facts there instead of asking.
 
-- Port and users: `docker-compose.yml` (1883, WebSocket 9001),
-  `config/mosquitto.conf`, `README.md`. `just mqtt-user <device-id>` creates
-  a user.
 - `mqtt_password` in `cfg.toml` equals the password given to
   `just mqtt-user`.
 - `mqtt_host` is the LAN IP of the machine running the stack, on the WiFi
@@ -233,6 +239,10 @@ asking.
   without it.
 - MQTT `select() timeout` while the broker answers on the PC means the PC
   firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
+- A board test that waits for an answer after a restart can take one the device sent just before it, and pass without proving anything.
+  Wait for a new `online` on `meta/availability` first, and accept only messages with a later `ts`.
+- Don't pass the MQTT password with `-P`: any process list shows it.
+  The mosquitto clients read options from `$XDG_CONFIG_HOME/mosquitto_pub` and `mosquitto_sub`.
 - To test a failure with a broken `cfg.toml` value, keep the value inside
   the `fak_core::cfg` rules (SSID at most 32 bytes: prefix one character). A
   rejected value fails the build, and a flash right after it writes the
@@ -275,7 +285,10 @@ asking.
   Design: an independent agent reviews the spec, each finding goes through `superpowers:receiving-code-review` (push back on wrong ones), then `superpowers:writing-plans`.
   Implementation, after each step the user writes: the gate (explain each pedantic lint it reports as a lesson), then `/code-review` on the diff.
   The user wants reviews to catch antipatterns, confusing names, logic and type errors, and non-idiomatic Rust.
-- Reviews don't flag these deliberate choices:
+  Before a feature reaches `main`, and after an ESP-IDF upgrade: the `firmware-review` skill (`.claude/skills/firmware-review/`), with one reviewer each for Rust, embedded practice and ESP32.
+- No loops with single-character variables such as `i` and `j`.
+  Use iterators, or a clear name. In a `const fn`, where iterators don't work, take items off a slice: `while let [slot, later_slots @ ..] = remaining`.
+- Reviews don't flag these deliberate choices (the skill's `accepted.md` has the design decisions):
   the `// --- //` separators (`src/main.rs`, `fak-core/src/readout.rs`);
   TODOs for future work (suggest `//` over `///` only, so rustdoc doesn't publish them);
   the `FIXTURE_` prefix for test data (not `TEST_`, which reads as a verb);

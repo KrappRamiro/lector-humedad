@@ -11,6 +11,15 @@ pub struct Calibration {
     wet_mv: u16,
 }
 
+/// The highest reading a calibration accepts, in millivolts.
+/// The sensor outputs at most 3.0 V.
+/// The ADC of an ESP32-C3 can stop lower, at a voltage that depends on the chip, so this limit only catches typing errors.
+pub const MAX_MV: u16 = 3000;
+
+/// The smallest distance between the dry and the wet reading, in millivolts.
+/// With less, the noise of the sensor moves the percentage by several points.
+pub const MIN_SPAN_MV: u16 = 100;
+
 /// Why a [`Calibration`] could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum CalibrationError {
@@ -18,6 +27,22 @@ pub enum CalibrationError {
     /// lower voltage the wetter it is.
     #[error("dry reading ({dry_mv} mV) must be above wet reading ({wet_mv} mV)")]
     DryNotAboveWet {
+        /// The dry reading that was passed, in millivolts.
+        dry_mv: u16,
+        /// The wet reading that was passed, in millivolts.
+        wet_mv: u16,
+    },
+    /// The dry reading was above [`MAX_MV`], which the sensor can't output.
+    #[error("dry reading ({dry_mv} mV) must be at most {MAX_MV} mV")]
+    TooHigh {
+        /// The dry reading that was passed, in millivolts.
+        dry_mv: u16,
+    },
+    /// The two readings were closer than [`MIN_SPAN_MV`].
+    #[error(
+        "dry reading ({dry_mv} mV) must be at least {MIN_SPAN_MV} mV above wet reading ({wet_mv} mV)"
+    )]
+    SpanTooNarrow {
         /// The dry reading that was passed, in millivolts.
         dry_mv: u16,
         /// The wet reading that was passed, in millivolts.
@@ -31,12 +56,52 @@ impl Calibration {
     ///
     /// # Errors
     ///
-    /// Returns [`CalibrationError::DryNotAboveWet`] if `dry_mv` is not greater than `wet_mv`
+    /// - [`CalibrationError::DryNotAboveWet`] if `dry_mv` is not greater than `wet_mv`.
+    /// - [`CalibrationError::TooHigh`] if `dry_mv` is above [`MAX_MV`].
+    /// - [`CalibrationError::SpanTooNarrow`] if the two are closer than [`MIN_SPAN_MV`].
     pub const fn new(dry_mv: u16, wet_mv: u16) -> Result<Calibration, CalibrationError> {
         if dry_mv <= wet_mv {
             return Err(CalibrationError::DryNotAboveWet { dry_mv, wet_mv });
         }
+        if dry_mv > MAX_MV {
+            return Err(CalibrationError::TooHigh { dry_mv });
+        }
+        if dry_mv - wet_mv < MIN_SPAN_MV {
+            return Err(CalibrationError::SpanTooNarrow { dry_mv, wet_mv });
+        }
         Ok(Calibration { dry_mv, wet_mv })
+    }
+
+    /// The reading of a dry sensor, in millivolts.
+    #[must_use]
+    pub const fn dry_mv(self) -> u16 {
+        self.dry_mv
+    }
+
+    /// The reading of a wet sensor, in millivolts.
+    #[must_use]
+    pub const fn wet_mv(self) -> u16 {
+        self.wet_mv
+    }
+
+    /// Both readings in one number, the dry one in the high half.
+    /// Flash storage writes one number whole or not at all, so a power cut never saves only one reading.
+    #[must_use]
+    pub fn to_u32(self) -> u32 {
+        (u32::from(self.dry_mv) << 16) | u32::from(self.wet_mv)
+    }
+
+    /// Reads back a number made by [`Calibration::to_u32`].
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Calibration::new`], for a number that holds no valid calibration.
+    pub fn from_u32(packed: u32) -> Result<Calibration, CalibrationError> {
+        let [dry_high, dry_low, wet_high, wet_low] = packed.to_be_bytes();
+        Self::new(
+            u16::from_be_bytes([dry_high, dry_low]),
+            u16::from_be_bytes([wet_high, wet_low]),
+        )
     }
 
     /// Returns the percent of humidity from a raw `mv` reading.
@@ -138,6 +203,38 @@ mod tests {
                 wet_mv: 1000
             })
         );
+    }
+
+    #[test]
+    fn new_rejects_a_dry_reading_the_sensor_cannot_give() {
+        assert!(Calibration::new(MAX_MV, WET_MV).is_ok());
+        assert_eq!(
+            Calibration::new(23090, WET_MV),
+            Err(CalibrationError::TooHigh { dry_mv: 23090 })
+        );
+    }
+
+    #[test]
+    fn new_rejects_a_narrow_span() {
+        assert!(Calibration::new(WET_MV + MIN_SPAN_MV, WET_MV).is_ok());
+        assert_eq!(
+            Calibration::new(781, 780),
+            Err(CalibrationError::SpanTooNarrow {
+                dry_mv: 781,
+                wet_mv: 780
+            })
+        );
+    }
+
+    #[test]
+    fn packed_round_trip() {
+        assert_eq!(FIXTURE_CALIBRATION.to_u32(), 0x0905_030C);
+        assert_eq!(
+            Calibration::from_u32(FIXTURE_CALIBRATION.to_u32()),
+            Ok(FIXTURE_CALIBRATION)
+        );
+        assert!(Calibration::from_u32(0).is_err());
+        assert!(Calibration::from_u32(u32::MAX).is_err());
     }
 
     #[test]

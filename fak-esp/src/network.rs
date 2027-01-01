@@ -9,7 +9,8 @@
 //!
 //! After `setup`, the device runs [`wifi::monitor`] on `Network::wifi` as a task, so a dropped link reconnects.
 //! It also passes `Network::mqtt` to [`mqtt::publish_loop`].
-//! If `Config::commands` is not empty, it reads them with [`MqttHandle::receive_command`] in a task of its own.
+//! It runs [`device_config::config_loop`](crate::device_config::config_loop), which answers `config/desired`.
+//! If `Config::actionables` is not empty, it reads their commands with [`MqttHandle::receive_command`] in a task of its own.
 
 use crate::{
     mqtt::{self, Broker, MqttError, MqttHandle},
@@ -27,7 +28,7 @@ use esp_idf_svc::{
 };
 use fak_core::{
     fault::{Fault, HasFault, WifiFault},
-    topics::{CommandNames, DeviceId, Topics},
+    topics::{ActionableIds, DeviceId, Topics},
     tx_power::TxPower,
 };
 use thiserror::Error;
@@ -53,9 +54,9 @@ pub struct Config<'a> {
     /// The cap on the WiFi transmit power.
     /// `None` leaves the driver default. See [`wifi::connect`].
     pub wifi_max_tx_power: Option<TxPower>,
-    /// The command names the device accepts, for [`mqtt::start`].
-    /// Each one is received on `fak/v1/devices/{device_id}/commands/{name}`.
-    pub commands: CommandNames,
+    /// What the device accepts commands for, such as a pump, for [`mqtt::start`].
+    /// Each command is received on `fak/v1/devices/{device_id}/actionables/{actionable}/command`.
+    pub actionables: ActionableIds,
 }
 
 /// What [`setup`] hands over once everything is connected.
@@ -127,7 +128,7 @@ pub fn setup(
 
     let sntp = sntp::sync(config.sntp_server, SNTP_SYNC_TIMEOUT).map_err(SetupError::Sntp)?;
 
-    let mqtt = mqtt::start(&topics, config.broker, config.commands).map_err(SetupError::Mqtt)?;
+    let mqtt = mqtt::start(&topics, config.broker, config.actionables).map_err(SetupError::Mqtt)?;
     mqtt.wait_connected(MQTT_CONNECT_TIMEOUT)
         .map_err(SetupError::Mqtt)?;
 

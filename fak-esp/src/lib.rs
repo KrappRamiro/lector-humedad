@@ -9,6 +9,7 @@
 //! - [`wifi`]: joins a WiFi network and watches the link.
 //! - [`sntp`]: syncs the clock with a time server.
 //! - [`mqtt`]: connects to a broker, publishes readings and receives commands.
+//! - [`device_config`]: applies, saves and reports the settings that arrive over MQTT.
 //! - [`network`]: brings up WiFi, SNTP and MQTT in order.
 //! - [`tasks`]: runs the device's tasks side by side until one ends.
 //! - [`display`]: the [`Draw`](display::Draw) trait and the display loop.
@@ -27,6 +28,7 @@
 //!
 //! - `tm1637`: the TM1637 4-digit display driver in `display::tm1637`.
 //! - `moisture`: the capacitive soil moisture sensor in `moisture`.
+//! - `diagnostics`: logs the free memory on the serial port, for development. See [`diagnostics`].
 //! - `buzzer`: the active and passive buzzers in `buzzer`, which sound the fault code before a restart.
 //!
 //! # Using it in a device
@@ -43,10 +45,11 @@
 //! The boot sequence of a device, shortened from the `main` of `lector-humedad`.
 //!
 //! ```no_run
-//! # use fak_core::{fault::TaskFault, gauge::{Gauge, LatestGauge}, topics::CommandNames};
+//! # use fak_core::{device_config::CalibrationSlots, fault::TaskFault, gauge::{Gauge, LatestGauge}, topics::ActionableIds};
 //! # use fak_esp::{
 //! #     adc, boot,
 //! #     buzzer::PassiveBuzzer,
+//! #     device_config::{self, SettingsStore},
 //! #     display::{self, tm1637::{Brightness, Tm1637Screen}},
 //! #     mqtt, network, restart, tasks, wifi,
 //! # };
@@ -57,8 +60,8 @@
 //!     broker: mqtt::Broker { host: "192.168.1.10", port: 1883, password: "broker-password" },
 //!     // `None` keeps the driver default. See `fak_core::tx_power::TxPower`.
 //!     wifi_max_tx_power: None,
-//!     // A device that lists commands reads them with `mqtt::MqttHandle::receive_command`, in a task of its own.
-//!     commands: CommandNames::NONE,
+//!     // A device that lists actionables reads their commands with `mqtt::MqttHandle::receive_command`, in a task of its own.
+//!     actionables: ActionableIds::NONE,
 //! };
 //!
 //! fn main() {
@@ -78,7 +81,9 @@
 //!
 //!     // The display is up, so from here on every failure shows and sounds its code before the restart.
 //!     // `setup` leaks the `Network`, so WiFi, SNTP and MQTT stay up for as long as the device runs.
-//!     let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem);
+//!     let nvs = boot::nvs(&mut screen, &mut buzzer);
+//!     let settings = SettingsStore::open(nvs.clone());
+//!     let network = boot::network(&mut screen, &mut buzzer, &NETWORK, peripherals.modem, nvs);
 //!     let _adc1 = adc::adc1(peripherals.adc1)
 //!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
 //!
@@ -87,9 +92,12 @@
 //!     let gauges: [&dyn Gauge; 1] = [&gauge];
 //!     let interval = mqtt::PublishInterval::new(embassy_time::Duration::from_secs(60))
 //!         .expect("the interval is above zero");
+//!     // No sensor of this example takes a calibration, so the list of slots is empty.
+//!     let calibrations = CalibrationSlots::new([]);
 //!     let exit = tasks::run_until_exit([
 //!         tasks::forever(TaskFault::Display, display::display_loop(&gauge, &mut screen)),
 //!         tasks::forever(TaskFault::Publish, mqtt::publish_loop(&gauges, &network.mqtt, interval)),
+//!         tasks::forever(TaskFault::Config, device_config::config_loop(&network.mqtt, &calibrations, &settings)),
 //!         tasks::until_error(wifi::monitor(&mut network.wifi)),
 //!     ]);
 //!     restart::fail(&mut screen, &mut buzzer, exit);
@@ -99,6 +107,8 @@ pub mod adc;
 pub mod boot;
 #[cfg(feature = "buzzer")]
 pub mod buzzer;
+pub mod device_config;
+pub mod diagnostics;
 pub mod display;
 pub mod logging;
 #[cfg(feature = "moisture")]
