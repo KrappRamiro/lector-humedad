@@ -241,6 +241,10 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
 - A board test that waits for an answer after a restart can take one the device sent just before it, and pass without proving anything.
   Wait for a new `online` on `meta/availability` first, and accept only messages with a later `ts`.
+- `espefuse summary` leaves the chip stopped in the bootloader, so the device goes silent with no error.
+  Run `espflash reset -p /dev/ttyACMn` after it.
+- A board on `/dev/ttyACM*` can still be in the middle of wiring.
+  When the user said they would tell you, wait for their message before flashing or testing.
 - Don't pass the MQTT password with `-P`: any process list shows it.
   The mosquitto clients read options from `$XDG_CONFIG_HOME/mosquitto_pub` and `mosquitto_sub`.
 - To test a failure with a broken `cfg.toml` value, keep the value inside
