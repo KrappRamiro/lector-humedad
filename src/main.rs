@@ -28,9 +28,9 @@ use fak_esp::{
 const MOISTURE_SENSOR_01: &str = "moisture-01";
 
 /// The calibration of a device that has none saved.
-/// It was measured without the ADC's factory calibration and converted by formula, so it is approximate.
+/// Measured on the first device: dry in the air, wet in a glass of water.
 /// Each sensor unit needs its own, sent over MQTT on `config/desired`, which the device saves.
-const MOISTURE_SENSOR_01_DEFAULT_CALIBRATION: Calibration = match Calibration::new(2536, 879) {
+const MOISTURE_SENSOR_01_DEFAULT_CALIBRATION: Calibration = match Calibration::new(2707, 982) {
     Ok(calibration) => calibration,
     Err(_) => panic!("Moisture sensor 01: the default calibration is not valid"),
 };
