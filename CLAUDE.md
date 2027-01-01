@@ -20,6 +20,8 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::until_error(wifi::monitor(...))`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
+  All of them run on one thread, in one `block_on`. Don't propose `embassy_executor`: its task functions can't be generic, so each sensor pin, which is its own type, would need a copy of the same task.
+- Move decisions to `fak-core`, and leave the structs that hold state or hardware in `fak-esp`.
 - A sensor stores its readings in a `fak_core::gauge::LatestGauge`; a new quantity is a new `Value` variant, not a new gauge type.
 - The device ID never changes, so `fak_core::topics::Topics` owns it and builds every topic (`topics.availability()`, `reading(name)`, `command(actionable)`, `config_desired()`), and `parse_command(topic)` reads one back.
   `network::setup` builds it from the MAC and keeps it in `Network::topics`. Build topics through `Topics`; don't format `fak/v1/devices/...` strings by hand.
@@ -162,6 +164,7 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
     `~/.espressif/esp-idf/<version>`.
   - It doesn't cover the esp-rs crates or esp-mqtt. Use Context7 or
     `cargo doc` for the crates, and the component's source for esp-mqtt.
+  - The esp-rs crates live in one repo, https://github.com/esp-rs/esp-idf. The old `esp-idf-sys`, `esp-idf-hal` and `esp-idf-svc` repos are archived.
   - Limit: 40 requests per hour, 200 per day. Search for the exact question.
 
 ## Traps and practices
@@ -290,6 +293,9 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   Implementation, after each step the user writes: the gate (explain each pedantic lint it reports as a lesson), then `/code-review` on the diff.
   The user wants reviews to catch antipatterns, confusing names, logic and type errors, and non-idiomatic Rust.
   Before a feature reaches `main`, and after an ESP-IDF upgrade: the `firmware-review` skill (`.claude/skills/firmware-review/`), with one reviewer each for Rust, embedded practice and ESP32.
+- A refactor found in a review is a proposal: put it on its own `review/NN-name` branch from `main`, never on the work branch.
+  Some designs exist for planned work that the code doesn't show. Show the fix of a real bug before committing it.
+- Use the `zero-hallucination-coder` skill for work in several files that touches ESP APIs, and `karpathy-coder` for a refactor that must keep the behavior.
 - No loops with single-character variables such as `i` and `j`.
   Use iterators, or a clear name. In a `const fn`, where iterators don't work, take items off a slice: `while let [slot, later_slots @ ..] = remaining`.
 - Reviews don't flag these deliberate choices (the skill's `accepted.md` has the design decisions):
