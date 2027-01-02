@@ -5,6 +5,7 @@ pub mod device_config;
 pub mod fault;
 pub mod gauge;
 pub mod host;
+pub mod melody;
 pub mod moisture;
 pub mod morse;
 pub mod payload;

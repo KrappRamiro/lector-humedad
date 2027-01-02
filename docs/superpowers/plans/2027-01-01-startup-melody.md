@@ -29,13 +29,13 @@ These are the lengths the board test played, after the rounding to ticks. Total:
 
 Files: create `fak-core/src/melody.rs`, add `pub mod melody;` to `fak-core/src/lib.rs`.
 
-- [ ] **Step 1: the types and the notes.**
+- [x] **Step 1: the types and the notes.**
   - `pub enum Note { Tone { hertz: u32, millis: u32 }, Rest { millis: u32 } }`, deriving `Debug, Clone, Copy, PartialEq, Eq`.
   - `pub const ONE_UP: [Note; 12]`, from the table above.
   - `pub const fn millis(self) -> u32` on `Note`, and the private `const fn`s `tone` and `rest`, so the constant reads as a table.
   - The lints need docs on every public item, variant and field.
   - Tests: `one_up_lasts_910_ms`, `one_up_lengths_are_whole_ticks` (each length is a multiple of 10 and above 0) and `one_up_tones_are_audible` (100 to 20000 Hz).
-- [ ] **Step 2: the trait and the player.**
+- [x] **Step 2: the trait and the player.**
   - `pub trait Tunable: Beeper`, with `fn set_tone(&mut self, hertz: u32) -> Result<(), Self::Error>` and `fn reset_tone(&mut self) -> Result<(), Self::Error>`, which goes back to the buzzer's own tone.
   - `pub fn play<B: Tunable>(buzzer: &mut B, notes: &[Note], wait: impl FnMut(u32)) -> Result<(), B::Error>`.
     A tone calls `set_tone`, `set(true)`, `wait`. A rest calls `set(false)`, `wait`.
@@ -46,7 +46,7 @@ Files: create `fak-core/src/melody.rs`, add `pub mod melody;` to `fak-core/src/l
     `play_silences_and_restores_after_an_error` (fail at `set_tone` and at `set(true)`, and no `wait` runs after it),
     `play_returns_the_first_error` (the note and the cleanup both fail), `play_reports_a_tone_it_could_not_restore` (only `reset_tone` fails),
     `play_restores_the_tone_when_silencing_fails` and `play_of_no_notes_leaves_the_buzzer_off`.
-- [ ] **Step 3: gate, review, commit.**
+- [x] **Step 3: gate, review, commit.**
 
 Check of steps 1 and 2: `cargo test-core melody`, all tests pass.
 
