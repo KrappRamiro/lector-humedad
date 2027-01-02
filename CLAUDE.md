@@ -143,8 +143,8 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
      - A 1N5819 in parallel with the buzzer, with its stripe (cathode) on the side of the 47 ohms. It absorbs the coil's voltage spike.
    - The `5V` pin comes from USB (measured 5.15 V), so the buzzer's current doesn't pass through the 3.3 V regulator.
    - Before wiring a passive buzzer straight to a pin, measure its resistance: tens of ohms means a coil, which needs the transistor.
-   - Play melodies as single notes (`fak_core::melody`), each length a multiple of 10 ms, the FreeRTOS tick.
-     Playing the samples of a WAV with a 32 kHz PWM was tested on this buzzer, and it sounded much worse.
+   - For anything about sound (a new melody, a note that sounds bad, a WAV to turn into notes), use the `buzzer-audio` skill (`.claude/skills/buzzer-audio/`).
+     It has the notes this buzzer plays well, measured, and the scripts to transcribe a sound and check it on the device.
    - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`, the player in `fak-core/src/melody.rs` and the Kirby melodies in `fak-core/src/melody/kirby.rs`.
 
 ## Local MQTT broker
