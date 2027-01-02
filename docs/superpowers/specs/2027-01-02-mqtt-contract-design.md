@@ -62,7 +62,7 @@ Both handlers run on the task of esp-mqtt, so they never block and never call th
 Retained, QoS 1, no expiry. Sent after each connection.
 
 ```json
-{ "mac": "a0b7653f1c22", "model": "esp32-c3", "device_type": "lector-humedad", "firmware_version": "0.1.0+ae73651", "zone": "balcon" }
+{ "mac": "a0b7653f1c22", "model": "esp32-c3", "device_type": "lector-humedad", "firmware_version": "0.1.0+1a2b3c4", "zone": "balcon" }
 ```
 
 - `mac` has the same form as the device ID, so the two can be compared.
@@ -100,7 +100,7 @@ Retained, QoS 1, no expiry. Sent after each connection.
 Not retained, QoS 0, no expiry. Sent when the tasks start, and then every 60 s.
 
 ```json
-{ "uptime_s": 84021, "rssi": -67, "heap_free": 142000, "heap_min_free": 120000, "reset_reason": "power-on", "ts": 1772899200 }
+{ "uptime_s": 84021, "rssi": -67, "heap_free": 142000, "heap_min_free": 120000, "heap_largest_block": 90000, "reset_reason": "power-on", "ts": 1772899200 }
 ```
 
 - `rssi` is left out when the driver can't read it.
@@ -127,7 +127,7 @@ The device answers on its own `actionables/<id>/result`, QoS 1, not retained, wi
 - No `result` means that the outcome is unknown: the publisher reads `state`. esp-mqtt drops an unacknowledged message after 30 s, and an oversized command gets no answer.
 
 `state` is retained, **QoS 0**, no expiry: `{ "value": "off", "ts": 1772899200 }`.
-`ts` is when the switch took that state, not when the message was sent.
+`ts` is when the last command ran, or when the device put the switch in its safe value. It is not when the message was sent.
 
 QoS 1 would leave it wrong: esp-mqtt sends an unacknowledged message again after 1 s, and after a reconnection, so an old `on` can arrive after a newer `off` and stay retained.
 QoS 0 is never sent again, TCP keeps the order, and the device sends the current state of every switch after each connection.
@@ -137,7 +137,7 @@ The order is: move the pin, then publish `state`, then publish `result`.
 ### When a step fails
 
 The MQTT thread keeps one pending flag for each document it owes (`online`, `identity`, `capabilities`, the states).
-A failed one stays pending and is retried after 1 s, and the others still go out. Nothing sleeps in the thread.
+The states go first, then the subscriptions, `online`, `identity` and `capabilities`. If one fails, the rest wait for it, and the device tries again within 1 s. Nothing sleeps in the thread.
 
 ## 4. Code
 

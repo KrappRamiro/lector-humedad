@@ -59,6 +59,7 @@ pub struct Config<'a> {
     /// `None` leaves the driver default. See [`wifi::connect`].
     pub wifi_max_tx_power: Option<TxPower>,
     /// What the device accepts commands for, such as a pump, for [`mqtt::start`].
+    /// The first connection publishes the `safe_value` of each one as its state, so put every output in it before the network starts, and run [`switch_loop`](crate::switch::switch_loop).
     /// Each command is received on `fak/v1/devices/{device_id}/actionables/{actionable}/command`.
     pub actionables: Actionables,
     /// What the device is, for `meta/identity`.

@@ -23,6 +23,5 @@ A concrete bug in how one of them is implemented is still a finding.
 | The sensor's dry voltage can be above the ADC's specified 2500 mV | Written in `CLAUDE.md`. Each unit is calibrated through its own ADC |
 | Runtime faults are not shown on the display | Parked, section 11 of `docs/superpowers/specs/2026-12-11-fak-esp-design.md` |
 | A hang is never restarted: `CONFIG_ESP_TASK_WDT_PANIC` is off and only the idle task is watched | Proposed to the user on 2027-01-01 |
-| The reset reason is never published | Proposed on 2027-01-01 |
 | One lost SNTP packet at boot restarts the device (30 s deadline, retry after 30 to 35 s) | Proposed on 2027-01-01 |
 | A shorted or unplugged moisture sensor is published as a valid percentage | Proposed on 2027-01-01 |

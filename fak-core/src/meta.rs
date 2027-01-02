@@ -6,7 +6,7 @@
 //! ```
 //! use fak_core::{actionable::Actionables, gauge::{GaugeSpec, LatestGauge}, meta};
 //!
-//! let gauge = LatestGauge::new(GaugeSpec::new("moisture-01", "%").with_range(0, 100));
+//! let gauge = LatestGauge::new(const { GaugeSpec::new("moisture-01", "%").with_range(0, 100) });
 //! assert_eq!(
 //!     meta::capabilities(&[&gauge], 60, 180, Actionables::NONE),
 //!     r#"{"actionables":{},"readings":{"moisture-01":{"expiry_s":180,"interval_s":60,"max":100,"min":0,"unit":"%"}}}"#

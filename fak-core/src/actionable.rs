@@ -161,7 +161,8 @@ pub fn result(outcome: &Result<(), CommandError>) -> String {
     .to_string()
 }
 
-/// The payload of a `state`. `ts` is when the switch took this state, in Unix seconds.
+/// The payload of a `state`.
+/// `ts` is when the last command ran, or when the device put the switch in its safe value, in Unix seconds.
 #[must_use]
 pub fn state(state: SwitchState, ts: u64) -> String {
     format!(r#"{{ "value": "{}", "ts": {ts} }}"#, state.as_str())
@@ -263,12 +264,22 @@ mod tests {
 
     #[test]
     fn every_error_has_its_own_reason() {
-        let reasons = [
-            CommandError::InvalidPayload.reason(),
-            CommandError::InvalidValue.reason(),
-            CommandError::Superseded.reason(),
-            CommandError::Hardware(String::new()).reason(),
+        let errors = [
+            CommandError::InvalidPayload,
+            CommandError::InvalidValue,
+            CommandError::Superseded,
+            CommandError::Hardware(String::new()),
         ];
+        // A new variant fails to compile here, as a reminder to add it to the list.
+        for error in &errors {
+            match error {
+                CommandError::InvalidPayload
+                | CommandError::InvalidValue
+                | CommandError::Superseded
+                | CommandError::Hardware(_) => {}
+            }
+        }
+        let reasons = errors.map(|error| error.reason());
         assert_eq!(
             reasons,
             [

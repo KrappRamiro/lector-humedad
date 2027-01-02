@@ -73,17 +73,17 @@ A host test checks that this file has one row for every code there.
 
 ## Task errors, `E-80` to `E-8F`
 
-These tasks loop forever, so any of these codes is a bug.
+These tasks loop forever, so any of these codes is a bug, except `E-86`, which can also be a hardware failure.
 
 | Code | What it means | When it happens | What to check |
 |---|---|---|---|
 | `E-80` | The sensor task ended. | While running. | The serial log, and `MoistureSensor::run` in `fak-esp/src/moisture.rs`. |
 | `E-81` | The display task ended. | While running. | The serial log, and `display_loop` in `fak-esp/src/display.rs`. |
-| `E-82` | The publish task ended. | While running. | The serial log, and `publish_loop` in `fak-esp/src/mqtt.rs`. |
+| `E-82` | The publish task ended: two gauges have the same name, or a bug. | Right after the setup if a name is repeated, or while running. | The serial log, and `publish_loop` in `fak-esp/src/mqtt.rs`. |
 | `E-83` | The runtime configuration task ended. | While running. | The serial log, and `config_loop` in `fak-esp/src/device_config.rs`. |
 | `E-84` | The sound task ended. | While running. | The serial log, and `SoundQueue::run` in `fak-esp/src/sound.rs`. |
 | `E-85` | The metrics task ended. | While running. | The serial log, and `metrics_loop` in `fak-esp/src/metrics.rs`. |
-| `E-86` | The task that runs the commands of the switches ended: an output didn't go to its safe value, or the lists of switches in the firmware differ. | While running. | The serial log, and `switch_loop` in `fak-esp/src/switch.rs`. |
+| `E-86` | The task that runs the commands of the switches ended: an output didn't go to its safe value, or the lists of switches in the firmware differ. | Right after the setup. | The serial log, and `switch_loop` in `fak-esp/src/switch.rs`. |
 
 ## Not yet defined, `E-90` to `E-EF`
 

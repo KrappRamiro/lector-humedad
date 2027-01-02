@@ -15,7 +15,7 @@
 //! A new configuration report replaces one that was not sent yet.
 //!
 //! What describes the device (its availability, identity, capabilities and switch states) is sent again after every connection.
-//! A message that fails is tried again within 1 s, and doesn't hold back the others.
+//! If one of those fails, the device tries again within 1 s, from that one on. The other messages are only logged when they fail.
 use embassy_futures::select::{Either, Either6, select, select6};
 use embassy_sync::channel::Channel;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -912,8 +912,10 @@ fn send_reading(publisher: &mut Publisher, topics: &Topics, reading: &QueuedRead
     }
 }
 
-/// Tries once each thing the device still owes on this connection, and returns whether nothing is left.
-/// A failed one stays in `owed`, and the others still go out.
+/// Sends in order what the device still owes on this connection, and returns whether nothing is left.
+///
+/// It stops at the first one that fails, and the next call starts there.
+/// Going on would break the order: after a connection drops, esp-mqtt still accepts `online`, and sends it by itself on the next one.
 fn send_owed(
     publisher: &mut Publisher,
     owed: &mut Vec<Opening>,
@@ -921,12 +923,17 @@ fn send_owed(
     shared: &Shared,
 ) -> bool {
     // The states go before `online`, so nobody sees a device that is back with the state it had before.
-    let states_sent = send_states(publisher, description.topics, shared);
-    owed.retain(|opening| {
-        let sent = send_opening(publisher, *opening, description);
-        still_owed(&format!("{opening:?}"), sent)
-    });
-    owed.is_empty() && states_sent
+    if !send_states(publisher, description.topics, shared) {
+        return false;
+    }
+    while let Some(opening) = owed.first().copied() {
+        let sent = send_opening(publisher, opening, description);
+        if still_owed(&format!("{opening:?}"), sent) {
+            return false;
+        }
+        owed.remove(0);
+    }
+    true
 }
 
 fn send_opening(

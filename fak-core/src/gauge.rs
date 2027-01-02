@@ -7,7 +7,8 @@
 //! ```
 //! use fak_core::gauge::{Gauge, GaugeSpec, LatestGauge, Reading, Value};
 //!
-//! let gauge = LatestGauge::new(GaugeSpec::new("moisture-01", "%").with_range(0, 100));
+//! // The `const` makes a wrong name fail the build.
+//! let gauge = LatestGauge::new(const { GaugeSpec::new("moisture-01", "%").with_range(0, 100) });
 //! assert_eq!(gauge.latest(), None);
 //!
 //! // The sensor task stores a reading.

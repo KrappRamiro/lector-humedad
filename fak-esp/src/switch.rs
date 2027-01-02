@@ -4,7 +4,7 @@
 //! Then run [`switch_loop`] as a task.
 //!
 //! That is not enough by itself: from a reset until `main` runs, the chip doesn't drive the pin, and some pins have a pull-up or are outputs.
-//! Give the load an external resistor to its off level, and don't put one that is on at a high level on GPIO6, GPIO9 or GPIO18 to GPIO21.
+//! Give the load an external resistor to its off level, and don't put one that is on at a high level on GPIO2, GPIO6, GPIO9 or GPIO18 to GPIO21.
 //! See "GPIO" in the [ESP32-C3 hardware design guidelines](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/schematic-checklist.html#gpio).
 //!
 //! **Nothing here limits how long a switch stays on.** Add that limit before connecting a pump.
@@ -99,10 +99,12 @@ impl<const N: usize> Drop for SafeOutputs<'_, '_, N> {
     fn drop(&mut self) {
         for (switch, output) in self.switches.iter().zip(&mut self.outputs) {
             match output.set(switch.safe_value) {
-                Ok(()) => {
+                // Only the switches the device announced have a state on the broker.
+                Ok(()) if self.mqtt.actionables().switches().contains(switch) => {
                     self.mqtt
                         .report_state(switch.id, switch.safe_value, sntp::unix_secs());
                 }
+                Ok(()) => {}
                 Err(e) => log::error!("{} didn't go to its safe value: {e}", switch.id),
             }
         }

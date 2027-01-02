@@ -97,7 +97,7 @@
 //!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
 //!
 //!     // A sensor task stores its readings here; see `moisture::MoistureSensor::run`.
-//!     let gauge = LatestGauge::new(GaugeSpec::new("moisture-01", "%").with_range(0, 100));
+//!     let gauge = LatestGauge::new(const { GaugeSpec::new("moisture-01", "%").with_range(0, 100) });
 //!     let gauges: [&dyn Gauge; 1] = [&gauge];
 //!     let interval = mqtt::PublishInterval::from_secs(60)
 //!         .expect("the interval is above zero");
