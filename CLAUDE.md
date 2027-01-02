@@ -18,8 +18,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Each has a `_with_code` form (`restart::fail_with_code`) that takes the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
   `fak-esp` uses anyhow only to carry the reason of a restart; public functions return typed `thiserror` errors, and only `tasks::TaskExit` converts into an `anyhow::Error`.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
-- `main.rs` plays `fak_core::melody::ONE_UP` right before the tasks start, only if `ResetReason` is `PowerOn`.
-  The boot after a failure or a flash (`USBPeripheral`) plays nothing, so a boot without the melody doesn't mean that the setup failed.
+- `main.rs` plays `fak_core::melody::ONE_UP` right before the tasks start, on every boot that completes its setup, whatever the reset reason.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::until_error(wifi::monitor(...))`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
   All of them run on one thread, in one `block_on`. Don't propose `embassy_executor`: its task functions can't be generic, so each sensor pin, which is its own type, would need a copy of the same task.
@@ -129,7 +128,7 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
    protocol. It is not I2C: don't use the I2C driver.
    - Code: `fak-esp/src/display/tm1637.rs`.
 
-3. **Buzzer**, on GPIO10. It sounds the fault code in Morse before a restart, and a melody when a power-on ends its setup.
+3. **Buzzer**, on GPIO10. It sounds the fault code in Morse before a restart, and a melody when the setup is complete.
    - `main.rs` builds the kind that is wired: `PassiveBuzzer` (this board)
      or `ActiveBuzzer`. The other line stays commented.
      An active buzzer can't change its tone, so it also needs the melody call in `main.rs` removed.
@@ -257,8 +256,6 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
 - When the board doesn't do what it should, find the error yourself. The user gave permission for this on 2027-01-01:
   record with the PC's microphone to hear the buzzer, run `cargo run`, and take over the serial port, closing the user's `espflash --monitor` if it holds it.
   Record only the test, and delete the recording afterwards.
-- `espflash` resets the board over USB (`ResetReason::USBPeripheral`), so the startup melody doesn't play after a flash or when a monitor starts.
-  It needs the USB unplugged and plugged in again, and nothing run on the port until the display shows a reading.
 - A board on `/dev/ttyACM*` can still be in the middle of wiring.
   When the user said they would tell you, wait for their message before flashing or testing.
 - Don't pass the MQTT password with `-P`: any process list shows it.

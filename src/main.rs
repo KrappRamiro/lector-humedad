@@ -4,7 +4,7 @@
 mod config;
 
 use embassy_time::Duration;
-use esp_idf_svc::hal::{delay::FreeRtos, reset::ResetReason};
+use esp_idf_svc::hal::delay::FreeRtos;
 use fak_core::{
     device_config::{CalibrationSlot, CalibrationSlots},
     fault::TaskFault,
@@ -161,13 +161,9 @@ fn main() {
     .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
     let gauges: [&dyn Gauge; 2] = [&moisture_gauge, &moisture_mv_gauge];
 
-    // The setup is complete. The melody says so, but only at power-on.
-    // The boot that follows a restart after a failure plays nothing, so a device that restarts often doesn't repeat it.
-    let reset_reason = ResetReason::get();
-    log::info!("Setup complete, reset reason: {reset_reason:?}");
-    if reset_reason == ResetReason::PowerOn
-        && let Err(e) = melody::play(&mut buzzer, &melody::ONE_UP, FreeRtos::delay_ms)
-    {
+    // The melody tells the user that the setup is complete.
+    log::info!("Setup complete");
+    if let Err(e) = melody::play(&mut buzzer, &melody::ONE_UP, FreeRtos::delay_ms) {
         log::warn!("playing the startup melody: {e}");
     }
 

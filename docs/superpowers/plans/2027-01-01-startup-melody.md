@@ -1,17 +1,15 @@
 # Startup melody
 
-**Goal:** the buzzer plays the "1-up" jingle of Kirby Super Star when a device that was just powered on finishes its setup.
+**Goal:** the buzzer plays the "1-up" jingle of Kirby Super Star every time a device finishes its setup.
 
-**Architecture:** `fak-core` holds the notes and the function that plays them, with host tests. `fak-esp` lets `PassiveBuzzer` change its tone. `main.rs` decides when to play.
+**Architecture:** `fak-core` holds the notes and the function that plays them, with host tests. `fak-esp` lets `PassiveBuzzer` change its tone. `main.rs` plays it.
 
 Source of the sound: https://sounds.spriters-resource.com/snes/kirbysuperstar/asset/412899/ (`062-1up.wav`).
 
 ## Decisions
 
 - Single notes, one at a time. Playing the samples of the WAV with a 32 kHz PWM was tested on the board on 2027-01-01, and the user found the single notes much better. Don't add recorded audio to the repo: it is public.
-- It plays only when `ResetReason::get()` is `PowerOn`, so the restart after a failure stays silent. If the first boot fails, the boot that recovers is silent too.
-  A flash or `espflash reset` gives `USBPeripheral`, so it is silent.
-  The reset button probably gives `PowerOn` as well (inferred, Task 3 checks it), and `ResetReason` can't tell it from plugging in the USB.
+- It plays on every boot that completes its setup, whatever the reset reason. A first version played only at power-on, and the user asked for the simpler rule.
 - It plays after the last setup step that can fail, right before `tasks::run_until_exit`. It blocks `main` for about 0.9 s.
 - A failure of the melody only logs a warning.
 - Every duration is a multiple of 10 ms, because `CONFIG_FREERTOS_HZ` is 100 and `FreeRtos::delay_ms` rounds up to whole ticks.
@@ -62,18 +60,15 @@ Files: `fak-esp/src/buzzer.rs`.
   - Check: `cargo clippy --release -p fak-esp --all-features`, no warnings.
 - [x] **Step 2: gate, review, commit.**
 
-## Task 3: play it at power-on
+## Task 3: play it at the end of the setup
 
 Files: `src/main.rs`, `CLAUDE.md`.
 
-- [x] **Step 1: play `ONE_UP`** right before `tasks::run_until_exit`, if `ResetReason::get()` is `PowerOn`, with `FreeRtos::delay_ms` as the wait. On an error, `log::warn!`.
+- [x] **Step 1: play `ONE_UP`** right before `tasks::run_until_exit` with `FreeRtos::delay_ms` as the wait. On an error, `log::warn!`.
   The comment about `ActiveBuzzer` in `main.rs` must say that an active buzzer also needs the melody call removed, because it isn't `Tunable`.
 - [ ] **Step 2: test on the board.**
-  A silent boot counts only after the display shows a reading, because a boot that fails before the melody is silent too.
-  1. Flash: silent.
-  2. Unplug and plug the USB: the melody sounds once, after the network is up.
-  3. Press the reset button: note whether it sounds.
-  4. Power-cycle, hear the melody, then turn the access point off. After 3 minutes (`DOWN_LIMIT`) `E-1B` sounds.
+  1. Flash: the melody sounds once, when the setup ends.
+  2. Unplug and plug the USB: the same.
+  3. After a melody, turn the access point off. After 3 minutes (`DOWN_LIMIT`) `E-1B` sounds.
      Leave it off: the next boot fails with `E-17`, in a boot that never changed the tone. Both codes must have the same pitch.
-  5. Turn the access point on again: the device recovers and stays silent.
 - [ ] **Step 3: gate, review, commit.** `CLAUDE.md` gets the melody in Layout and in the buzzer's description, the note about `ActiveBuzzer`, and under Buzzer that single notes sounded better than PWM samples.
