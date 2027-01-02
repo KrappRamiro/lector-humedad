@@ -38,6 +38,7 @@ The user's verdicts on the device, which the limits come from:
 | `GET_TREASURE` | F6, 1397 Hz | 54 % | Good |
 | `HELPER` | C6, 1047 Hz, in quick runs | 49 % | Good |
 | `COPY_ABILITY`, first version | E5, 659 Hz | 76 % | Bad. It was moved up one or two octaves |
+| `COPY_ABILITY`, now | C7, 2093 Hz | 0 % | Good |
 
 So the percentage alone decides nothing: `HELPER` and `PAUSE` pass with a lot of low sound. How low the notes go, and how long they last, matters more.
 

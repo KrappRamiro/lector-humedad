@@ -89,22 +89,24 @@ pub const HELPER: [Note; 53] = [
 ];
 
 /// The sound of copying an ability, from `068-copyability.wav`.
-/// The file also has a low voice that slides, which this leaves out.
+///
+/// The file goes down to E5, where this board's buzzer sounds mostly harmonics.
+/// So the notes are one or two octaves higher, with a D7 in place of a G5 to keep the fall smooth, and the low voice that slides is left out.
 pub const COPY_ABILITY: [Note; 14] = [
-    tone(1175, 50), // D6
-    tone(1047, 40), // C6
-    tone(932, 50),  // A#5
-    tone(784, 40),  // G5
-    tone(659, 50),  // E5
-    tone(784, 40),  // G5
-    tone(1047, 50), // C6
-    tone(1319, 50), // E6
-    tone(1568, 40), // G6
-    tone(1865, 50), // A#6
-    tone(2093, 40), // C7
-    tone(1568, 30), // G6
-    tone(2093, 20), // C7
-    tone(2637, 90), // E7
+    tone(4699, 50), // D8
+    tone(4186, 40), // C8
+    tone(3729, 50), // A#7
+    tone(3136, 40), // G7
+    tone(2637, 50), // E7
+    tone(2349, 40), // D7
+    tone(2093, 50), // C7
+    tone(2637, 50), // E7
+    tone(3136, 40), // G7
+    tone(3729, 50), // A#7
+    tone(4186, 40), // C8
+    tone(3136, 30), // G7
+    tone(4186, 20), // C8
+    tone(5274, 90), // E8
 ];
 
 /// The sound of entering a door, from `077-door.wav`: a falling zigzag.
