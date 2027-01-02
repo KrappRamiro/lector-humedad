@@ -18,8 +18,11 @@ Non-goals: storing readings in flash (issue #17), broker access rules, TLS, CPU 
 Anti-goals:
 
 - `capabilities` that says something the device doesn't do. It must come from the same values that the code uses.
-- A command that runs twice, or that runs and reports a failure.
+- A command that runs and reports a failure, or a retained `state` that stays wrong.
 - A new way to restart the device. None of these topics is worth a restart.
+
+Commands arrive at least once: the device runs a command before esp-mqtt acknowledges it, so a dropped link makes the broker send it again.
+That is why a command carries an absolute value (`on`, `off`), never a toggle or a dose.
 
 **Before a real pump:** nothing here limits how long a switch stays on. That limit is a separate design, and it must exist before a pump is connected.
 
@@ -45,7 +48,12 @@ Registration takes the same mutex, so it can't happen in the middle of an event.
 - The second handler (data only) takes the command when `taken` is false.
 - `start` sets `reply_handler_ready` after the registration succeeds.
 
+The first handler writes `taken` on every data event, chunks and `config/desired` included, so the second never reads an old value.
 If the registration fails, commands still work, without a `result`, and a warning is logged.
+
+The second handler reads the properties only of a whole message (`current_data_offset == 0` and `data_len == total_data_len`), and copies them before it returns.
+The device accepts packets of 4096 bytes in a buffer of 1024, and the parser of esp-mqtt doesn't check `correlationData` against the buffer (`lib/mqtt5_msg.c:456`), so in a chunked message the pointer can go past it.
+Both handlers run on the task of esp-mqtt, so they never block and never call the client.
 
 ## 3. Topics
 
@@ -54,11 +62,12 @@ If the registration fails, commands still work, without a `result`, and a warnin
 Retained, QoS 1, no expiry. Sent after each connection.
 
 ```json
-{ "mac": "a0b7653f1c22", "model": "esp32-c3", "device_type": "lector-humedad", "firmware_version": "0.1.0", "zone": "balcon" }
+{ "mac": "a0b7653f1c22", "model": "esp32-c3", "device_type": "lector-humedad", "firmware_version": "0.1.0+ae73651", "zone": "balcon" }
 ```
 
 - `mac` has the same form as the device ID, so the two can be compared.
-- `firmware_version` and `device_type` are `CARGO_PKG_VERSION` and `CARGO_PKG_NAME` of the binary.
+- `device_type` and `firmware_version` come from the binary, through `network::Config`. The bench is an example of the root package, so `CARGO_PKG_NAME` would call it `lector-humedad`.
+- `firmware_version` is the package version and the short Git commit, because the package version has never changed. Without Git it is the package version alone.
 - `zone` is a new key in `cfg.toml`. It is optional, and the field is left out without it, so an existing `cfg.toml` still builds.
 - `provisioned_at` leaves the contract: nothing uses it and the device has no source for it.
 
@@ -82,11 +91,13 @@ Retained, QoS 1, no expiry. Sent after each connection.
 
 - `unit`, `min` and `max` come from the gauge, and a field that doesn't apply is left out.
 - `interval_s` comes from the `PublishInterval` that `publish_loop` uses.
-- `expiry_s` comes from the constant that sets the message expiry of a reading.
+- `expiry_s` is three intervals, and the same value sets the message expiry of a reading. With the interval of 60 s it is still 180. `PublishInterval` takes whole seconds only.
+- `publish_loop` owns the gauges and the interval, so it builds the readings part. The MQTT thread keeps the document and sends it on each connection.
+- An actionable that is not in `capabilities` doesn't exist, and a backend ignores its retained `state`.
 
 ### metrics
 
-Not retained, QoS 0, every 60 s, and no expiry.
+Not retained, QoS 0, no expiry. Sent when the tasks start, and then every 60 s.
 
 ```json
 { "uptime_s": 84021, "rssi": -67, "heap_free": 142000, "heap_min_free": 120000, "reset_reason": "power-on", "ts": 1772899200 }
@@ -94,7 +105,8 @@ Not retained, QoS 0, every 60 s, and no expiry.
 
 - `rssi` is left out when the driver can't read it.
 - `reset_reason` says why the last boot happened. A device without USB has no other way to report a panic or a brownout.
-- QoS 0 because a late metric is worthless, and esp-mqtt would keep it in memory during an outage.
+- The first one goes out at once, so a device that restarts every 30 s still says why.
+- QoS 0 because a late metric is worthless. esp-mqtt drops it while the device is disconnected.
 
 ### command, result and state
 
@@ -110,11 +122,22 @@ The device answers on its own `actionables/<id>/result`, QoS 1, not retained, wi
 - A command without `responseTopic` runs and gets no `result`.
 - A `responseTopic` other than the device's own `result` topic also runs without a `result`, with a warning in the log. The planned access rules let a device write only there, and a device must not publish wherever a message tells it to.
 - `correlationData` of more than 128 bytes counts as no reply requested, with a warning.
-- `reason` is one of `invalid_payload`, `invalid_value` or `hardware_error`.
+- `reason` is one of `invalid_payload`, `invalid_value`, `hardware_error` or `superseded`.
+- The device keeps the newest command of each actionable that it hasn't run yet. A newer one replaces it, and the replaced one is answered with `superseded`. A queue that drops the newest could lose the final `off` of a burst.
+- No `result` means that the outcome is unknown: the publisher reads `state`. esp-mqtt drops an unacknowledged message after 30 s, and an oversized command gets no answer.
 
-`state` is retained, QoS 1, no expiry: `{ "value": "off", "ts": 1772899200 }`.
-The device sends it at boot, after each command that ran, and after each connection.
+`state` is retained, **QoS 0**, no expiry: `{ "value": "off", "ts": 1772899200 }`.
+`ts` is when the switch took that state, not when the message was sent.
+
+QoS 1 would leave it wrong: esp-mqtt sends an unacknowledged message again after 1 s, and after a reconnection, so an old `on` can arrive after a newer `off` and stay retained.
+QoS 0 is never sent again, TCP keeps the order, and the device sends the current state of every switch after each connection.
+
 The order is: move the pin, then publish `state`, then publish `result`.
+
+### When a step fails
+
+The MQTT thread keeps one pending flag for each document it owes (`online`, `identity`, `capabilities`, the states).
+A failed one stays pending and is retried after 1 s, and the others still go out. Nothing sleeps in the thread.
 
 ## 4. Code
 
@@ -124,11 +147,12 @@ The order is: move the pin, then publish `state`, then publish `result`.
 | `fak-core/src/actionable.rs` (new) | `SwitchState`, `Actionable`, `Actionables` (replaces `ActionableIds`), the parser of a command, and the `result` and `state` payloads |
 | `fak-core/src/meta.rs` (new) | The `identity`, `capabilities` and `metrics` payloads |
 | `fak-core/src/topics.rs` | The new topics |
-| `fak-core/src/cfg.rs`, `build.rs` | The `zone` rule |
+| `fak-core/src/cfg.rs`, `build.rs`, `cfg.toml.example`, CI | The `zone` rule, and the Git commit |
 | `fak-esp/src/mqtt.rs` | The second handler, and the new messages in the thread |
 | `fak-esp/src/metrics.rs` (new) | Reads the metrics and sends them, as a task |
-| `fak-esp/src/switch.rs` (new) | Drives the switches from the commands, as a task |
-| `examples/switch_bench.rs` (new) | The bench firmware: one switch on the LED of the board |
+| `fak-esp/src/switch.rs` (new) | Drives the switches from the commands, as a task. Each output has its active level, and the level is set before the pin becomes an output |
+| `examples/switch_bench.rs` (new) | The bench firmware: one switch on the LED of the board, GPIO8, active low. The gate builds it |
+| `../fak-docs` | The contract page, first, in its own pull request |
 
 The command payload is parsed without recursion, like `config/desired`.
 Each new task gets a `TaskFault`, and a row in `docs/error-codes.md`.
@@ -142,9 +166,10 @@ On the board, with the real broker:
 1. Each topic has the expected payload, retain flag and properties.
 2. A subscriber that connects later gets `identity`, `capabilities` and `state`, and gets no `metrics`.
 3. Valid, invalid, oversized and retained commands, with and without reply properties.
-4. A command sent while the device is off arrives once if it has not expired, and never if it has.
+4. A command sent while the device is off arrives if it has not expired and the session is under 300 s old, and never otherwise. A burst of commands ends in the last one.
 5. The device recovers from a broker restart.
 6. `config/desired` still works, and the saved calibration is the same at the end.
 7. One hour of use: no restart, and `heap_min_free` stops falling.
+8. At the end the board runs the reader's firmware, and the retained topics of the bench are gone.
 
 The buzzer is disconnected tonight, so sound is not checked.
