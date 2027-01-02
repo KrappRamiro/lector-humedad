@@ -263,6 +263,7 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
 - A board test that waits for an answer after a restart can take one the device sent just before it, and pass without proving anything.
   Wait for a new `online` on `meta/availability` first, and accept only messages with a later `ts`.
+  After a flash, WiFi can fail several attempts and take over a minute: wait for a live `meta/metrics` before the first check.
 - `espefuse summary` leaves the chip stopped in the bootloader, so the device goes silent with no error.
   Run `espflash reset -p /dev/ttyACMn` after it.
 - When the board doesn't do what it should, find the error yourself. The user gave permission for this on 2027-01-01:
@@ -273,6 +274,8 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   When the user said they would tell you, wait for their message before flashing or testing.
 - `EspMqttEvent` doesn't expose the MQTT 5 properties of a message (`responseTopic`, `correlationData`).
   `fak_esp::mqtt` registers a second C event handler for them. Read them only from whole messages: esp-mqtt doesn't check them against its buffer in a message that arrives in parts.
+- The device ID is the board's MAC and also its MQTT user name, and this repo is public.
+  In docs, tests and pull requests write the made-up `a0b7653f1c22`, never an ID copied from a board's output.
 - Don't pass the MQTT password with `-P`: any process list shows it.
   The mosquitto clients read options from `$XDG_CONFIG_HOME/mosquitto_pub` and `mosquitto_sub`.
 - To test a failure with a broken `cfg.toml` value, keep the value inside
