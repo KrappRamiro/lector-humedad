@@ -54,13 +54,13 @@ Check of steps 1 and 2: `cargo test-core melody`, all tests pass.
 
 Files: `fak-esp/src/buzzer.rs`.
 
-- [ ] **Step 1: implement `Tunable`.**
+- [x] **Step 1: implement `Tunable`.**
   - Rename the field `_timer` to `timer` and add `frequency_hz: u32`, the tone given to `new`. `channel` stays the first field, because it must drop before the timer.
   - `set_tone` calls `self.timer.set_frequency(Hertz(hertz))`, which exists in `esp-idf-hal` 0.48.0 (`ledc.rs:156`). `reset_tone` calls `set_tone(self.frequency_hz)`.
   - `ActiveBuzzer` doesn't implement `Tunable`: its oscillator has one fixed tone.
   - Update the module doc, which says the buzzer only sounds fault codes, and the doc of `channel`, which names `_timer`.
   - Check: `cargo clippy --release -p fak-esp --all-features`, no warnings.
-- [ ] **Step 2: gate, review, commit.**
+- [x] **Step 2: gate, review, commit.**
 
 ## Task 3: play it at power-on
 

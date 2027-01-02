@@ -1,4 +1,4 @@
-//! A buzzer that sounds the fault code in Morse before a restart.
+//! A buzzer that sounds the fault code in Morse before a restart, and can play a melody if it is a passive one.
 //!
 //! Two kinds of buzzer exist, and both types here are a [`Beeper`]:
 //!
@@ -8,6 +8,7 @@
 //!   It can be a piezo or an electromagnetic one, whose coil needs a transistor between the pin and the buzzer.
 //!
 //! The device builds the one it has wired and passes it to [`crate::restart::fail`].
+//! Only [`PassiveBuzzer`] is [`Tunable`], so only it works with [`fak_core::melody::play`].
 
 use esp_idf_svc::{
     hal::{
@@ -21,6 +22,7 @@ use esp_idf_svc::{
 };
 use fak_core::{
     fault::{Fault, HardwareFault, HasFault},
+    melody::Tunable,
     morse::Beeper,
 };
 use thiserror::Error;
@@ -81,16 +83,19 @@ impl Beeper for ActiveBuzzer {
 /// A buzzer without an oscillator, driven with a square wave from the LEDC peripheral.
 /// The ESP32-C3 has only low-speed LEDC timers and channels.
 pub struct PassiveBuzzer {
-    /// Declared before `_timer`, so it drops first.
+    /// Declared before `timer`, so it drops first.
     channel: LedcDriver<'static>,
     /// Kept alive while the channel runs: dropping it resets the timer and stops the wave.
-    _timer: LedcTimerDriver<'static, LowSpeed>,
+    timer: LedcTimerDriver<'static, LowSpeed>,
+    /// The buzzer's own tone, which [`Tunable::reset_tone`] goes back to.
+    frequency_hz: u32,
 }
 
 impl PassiveBuzzer {
     /// Configures `timer` at `frequency_hz` and `channel` on `pin`, with the buzzer silent (duty 0).
     ///
-    /// `frequency_hz` is the tone. A buzzer sounds loudest at its resonant frequency, which its datasheet gives.
+    /// `frequency_hz` is the buzzer's own tone, the one fault codes sound in.
+    /// A buzzer sounds loudest at its resonant frequency, which its datasheet gives.
     ///
     /// # Errors
     ///
@@ -110,7 +115,8 @@ impl PassiveBuzzer {
         let channel = LedcDriver::new(channel, &timer, pin).map_err(BuzzerError::Channel)?;
         Ok(Self {
             channel,
-            _timer: timer,
+            timer,
+            frequency_hz,
         })
     }
 }
@@ -126,5 +132,15 @@ impl Beeper for PassiveBuzzer {
             0
         };
         self.channel.set_duty(duty)
+    }
+}
+
+impl Tunable for PassiveBuzzer {
+    fn set_tone(&mut self, hertz: u32) -> Result<(), Self::Error> {
+        self.timer.set_frequency(Hertz(hertz))
+    }
+
+    fn reset_tone(&mut self) -> Result<(), Self::Error> {
+        self.set_tone(self.frequency_hz)
     }
 }
