@@ -18,7 +18,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Each has a `_with_code` form (`restart::fail_with_code`) that takes the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
   `fak-esp` uses anyhow only to carry the reason of a restart; public functions return typed `thiserror` errors, and only `tasks::TaskExit` converts into an `anyhow::Error`.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
-- `main.rs` plays `fak_core::melody::ONE_UP` right before the tasks start, on every boot that completes its setup, whatever the reset reason.
+- `main.rs` plays `fak_core::melody::kirby::ONE_UP` right before the tasks start, on every boot that completes its setup, whatever the reset reason.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::until_error(wifi::monitor(...))`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
   All of them run on one thread, in one `block_on`. Don't propose `embassy_executor`: its task functions can't be generic, so each sensor pin, which is its own type, would need a copy of the same task.
@@ -145,7 +145,7 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
    - Before wiring a passive buzzer straight to a pin, measure its resistance: tens of ohms means a coil, which needs the transistor.
    - Play melodies as single notes (`fak_core::melody`), each length a multiple of 10 ms, the FreeRTOS tick.
      Playing the samples of a WAV with a 32 kHz PWM was tested on this buzzer, and it sounded much worse.
-   - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`, melodies in `fak-core/src/melody.rs`.
+   - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`, the player in `fak-core/src/melody.rs` and the Kirby melodies in `fak-core/src/melody/kirby.rs`.
 
 ## Local MQTT broker
 

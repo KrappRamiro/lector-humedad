@@ -163,7 +163,7 @@ fn main() {
 
     // The melody tells the user that the setup is complete.
     log::info!("Setup complete");
-    if let Err(e) = melody::play(&mut buzzer, &melody::ONE_UP, FreeRtos::delay_ms) {
+    if let Err(e) = melody::play(&mut buzzer, &melody::kirby::ONE_UP, FreeRtos::delay_ms) {
         log::warn!("playing the startup melody: {e}");
     }
 
