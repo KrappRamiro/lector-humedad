@@ -43,7 +43,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json, value::RawValue};
 use thiserror::Error;
 
-use crate::moisture::Calibration;
+use crate::{moisture::Calibration, same_name};
 
 /// The longest key that NVS, the flash storage of the device, accepts.
 const MAX_KEY_LEN: usize = 15;
@@ -165,19 +165,6 @@ impl<const N: usize> CalibrationSlots<N> {
     pub const fn each(&self) -> &[CalibrationSlot; N] {
         &self.0
     }
-}
-
-/// Whether two names are equal. `==` on strings doesn't work in a `const fn`.
-const fn same_name(left: &str, right: &str) -> bool {
-    let (mut left, mut right) = (left.as_bytes(), right.as_bytes());
-    while let ([left_byte, left_rest @ ..], [right_byte, right_rest @ ..]) = (left, right) {
-        if *left_byte != *right_byte {
-            return false;
-        }
-        left = left_rest;
-        right = right_rest;
-    }
-    left.is_empty() && right.is_empty()
 }
 
 /// Why a whole `config/desired` document was refused.

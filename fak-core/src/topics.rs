@@ -85,6 +85,24 @@ impl Topics {
         format!("fak/v1/devices/{}/meta/availability", self.device_id)
     }
 
+    /// Topic of the retained document that says what the device is.
+    #[must_use]
+    pub fn identity(&self) -> String {
+        format!("fak/v1/devices/{}/meta/identity", self.device_id)
+    }
+
+    /// Topic of the retained document that lists the readings and the actionables of the device.
+    #[must_use]
+    pub fn capabilities(&self) -> String {
+        format!("fak/v1/devices/{}/meta/capabilities", self.device_id)
+    }
+
+    /// Topic of the health of the device, such as its free memory. Its messages are not retained.
+    #[must_use]
+    pub fn metrics(&self) -> String {
+        format!("fak/v1/devices/{}/meta/metrics", self.device_id)
+    }
+
     /// Topic for one gauge's readings. `name` is the gauge's [`Gauge::name`](crate::gauge::Gauge::name)
     #[must_use]
     pub fn reading(&self, name: &str) -> String {
@@ -97,6 +115,24 @@ impl Topics {
     pub fn command(&self, actionable: &str) -> String {
         format!(
             "fak/v1/devices/{}/actionables/{actionable}/command",
+            self.device_id
+        )
+    }
+
+    /// Topic where the device answers the commands of one actionable.
+    #[must_use]
+    pub fn result(&self, actionable: &str) -> String {
+        format!(
+            "fak/v1/devices/{}/actionables/{actionable}/result",
+            self.device_id
+        )
+    }
+
+    /// Topic of the retained message with the current state of one actionable.
+    #[must_use]
+    pub fn state(&self, actionable: &str) -> String {
+        format!(
+            "fak/v1/devices/{}/actionables/{actionable}/state",
             self.device_id
         )
     }
@@ -246,6 +282,33 @@ mod tests {
             fixture_topics().command("ping"),
             "fak/v1/devices/a0b7653f1c22/actionables/ping/command"
         );
+    }
+
+    #[test]
+    fn result_and_state_topic_layout() {
+        let topics = fixture_topics();
+        assert_eq!(
+            topics.result("pump"),
+            "fak/v1/devices/a0b7653f1c22/actionables/pump/result"
+        );
+        assert_eq!(
+            topics.state("pump"),
+            "fak/v1/devices/a0b7653f1c22/actionables/pump/state"
+        );
+    }
+
+    #[test]
+    fn meta_topic_layout() {
+        let topics = fixture_topics();
+        assert_eq!(
+            topics.identity(),
+            "fak/v1/devices/a0b7653f1c22/meta/identity"
+        );
+        assert_eq!(
+            topics.capabilities(),
+            "fak/v1/devices/a0b7653f1c22/meta/capabilities"
+        );
+        assert_eq!(topics.metrics(), "fak/v1/devices/a0b7653f1c22/meta/metrics");
     }
 
     #[test]
