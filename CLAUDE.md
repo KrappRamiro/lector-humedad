@@ -18,6 +18,8 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   Each has a `_with_code` form (`restart::fail_with_code`) that takes the code apart, for an error with no code of its own, such as an `EspError`, with an `anyhow::Error` and a context message as the reason.
   `fak-esp` uses anyhow only to carry the reason of a restart; public functions return typed `thiserror` errors, and only `tasks::TaskExit` converts into an `anyhow::Error`.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
+- `main.rs` plays `fak_core::melody::ONE_UP` right before the tasks start, only if `ResetReason` is `PowerOn`.
+  A restart after a failure and a flash (`USBPeripheral`) are silent, so silence alone doesn't mean that the setup failed.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::until_error(wifi::monitor(...))`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
   All of them run on one thread, in one `block_on`. Don't propose `embassy_executor`: its task functions can't be generic, so each sensor pin, which is its own type, would need a copy of the same task.
@@ -127,9 +129,10 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
    protocol. It is not I2C: don't use the I2C driver.
    - Code: `fak-esp/src/display/tm1637.rs`.
 
-3. **Buzzer**, on GPIO10. It sounds the fault code in Morse before a restart.
+3. **Buzzer**, on GPIO10. It sounds the fault code in Morse before a restart, and a melody when a power-on ends its setup.
    - `main.rs` builds the kind that is wired: `PassiveBuzzer` (this board)
      or `ActiveBuzzer`. The other line stays commented.
+     An active buzzer can't change its tone, so it also needs the melody call in `main.rs` removed.
    - Active buzzer (own oscillator, sounds with DC): GPIO10 to `+`, GND to
      `-`. The pin drives it high while it sounds.
    - Passive buzzer (needs a wave): LEDC sends a 2048 Hz square wave (`BUZZER_FREQUENCY_HZ` in `src/main.rs`, tune it to the buzzer).
@@ -141,7 +144,9 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
      - A 1N5819 in parallel with the buzzer, with its stripe (cathode) on the side of the 47 ohms. It absorbs the coil's voltage spike.
    - The `5V` pin comes from USB (measured 5.15 V), so the buzzer's current doesn't pass through the 3.3 V regulator.
    - Before wiring a passive buzzer straight to a pin, measure its resistance: tens of ohms means a coil, which needs the transistor.
-   - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`.
+   - Play melodies as single notes (`fak_core::melody`), each length a multiple of 10 ms, the FreeRTOS tick.
+     Playing the samples of a WAV with a 32 kHz PWM was tested on this buzzer, and it sounded much worse.
+   - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`, melodies in `fak-core/src/melody.rs`.
 
 ## Local MQTT broker
 

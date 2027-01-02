@@ -66,7 +66,7 @@ Files: `fak-esp/src/buzzer.rs`.
 
 Files: `src/main.rs`, `CLAUDE.md`.
 
-- [ ] **Step 1: play `ONE_UP`** right before `tasks::run_until_exit`, if `ResetReason::get()` is `PowerOn`, with `FreeRtos::delay_ms` as the wait. On an error, `log::warn!`.
+- [x] **Step 1: play `ONE_UP`** right before `tasks::run_until_exit`, if `ResetReason::get()` is `PowerOn`, with `FreeRtos::delay_ms` as the wait. On an error, `log::warn!`.
   The comment about `ActiveBuzzer` in `main.rs` must say that an active buzzer also needs the melody call removed, because it isn't `Tunable`.
 - [ ] **Step 2: test on the board.**
   A silent boot counts only after the display shows a reading, because a boot that fails before the melody is silent too.

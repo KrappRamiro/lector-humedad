@@ -4,10 +4,12 @@
 mod config;
 
 use embassy_time::Duration;
+use esp_idf_svc::hal::{delay::FreeRtos, reset::ResetReason};
 use fak_core::{
     device_config::{CalibrationSlot, CalibrationSlots},
     fault::TaskFault,
     gauge::{Gauge, LatestGauge},
+    melody,
     moisture::Calibration,
     topics::ActionableIds,
     tx_power::TxPower,
@@ -95,6 +97,7 @@ fn main() {
     // A buzzer failure can only be logged.
     // This board has a passive buzzer on GPIO10.
     // For an active buzzer, comment out the `PassiveBuzzer` line and uncomment the `ActiveBuzzer` one.
+    // An active buzzer has one fixed tone, so remove the startup melody below too.
     let buzzer = PassiveBuzzer::new(
         peripherals.ledc.timer0,
         peripherals.ledc.channel0,
@@ -157,6 +160,16 @@ fn main() {
     )
     .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
     let gauges: [&dyn Gauge; 2] = [&moisture_gauge, &moisture_mv_gauge];
+
+    // The setup is complete. The melody says so, but only at power-on:
+    // a device that restarts by itself after a failure, maybe at night, stays silent.
+    let reset_reason = ResetReason::get();
+    log::info!("Setup complete, reset reason: {reset_reason:?}");
+    if reset_reason == ResetReason::PowerOn
+        && let Err(e) = melody::play(&mut buzzer, &melody::ONE_UP, FreeRtos::delay_ms)
+    {
+        log::warn!("playing the startup melody: {e}");
+    }
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
     // Each task's exit carries its own code.
