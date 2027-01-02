@@ -55,7 +55,7 @@ pub fn identity(device_id: &DeviceId, identity: &Identity<'_>) -> String {
 #[must_use]
 pub fn capabilities(
     gauges: &[&dyn Gauge],
-    interval_s: u64,
+    interval_s: u32,
     expiry_s: u32,
     actionables: Actionables,
 ) -> String {

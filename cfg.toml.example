@@ -7,3 +7,5 @@ mqtt_password = "your-mqtt-password"
 # mqtt_port = 1883
 # Optional. Defaults to 0.pool.ntp.org.
 # sntp_server = "0.pool.ntp.org"
+# Optional. Where the device is, for `meta/identity`. At most 64 bytes.
+# zone = "greenhouse-1/north-bed"

@@ -210,7 +210,8 @@ in
     # A link to a feature-gated item breaks only in some builds, so fak-esp is checked with and without its features.
     RUSTDOCFLAGS="-D warnings" cargo doc --release --workspace --no-deps --all-features --locked
     RUSTDOCFLAGS="-D warnings" cargo doc --release -p fak-esp --no-deps --no-default-features --locked
-    cargo build --release --locked
+    # `--examples` links the bench firmware too: clippy only checks it.
+    cargo build --release --locked --bins --examples
     check-sdkconfig
     check-firmware-size
   '';

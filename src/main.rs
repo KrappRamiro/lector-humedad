@@ -5,12 +5,13 @@ mod config;
 
 use embassy_time::Duration;
 use fak_core::{
+    actionable::Actionables,
     device_config::{CalibrationSlot, CalibrationSlots},
     fault::TaskFault,
-    gauge::{Gauge, LatestGauge},
+    gauge::{Gauge, GaugeSpec, LatestGauge},
     melody::kirby,
+    meta::Identity,
     moisture::Calibration,
-    topics::ActionableIds,
     tx_power::TxPower,
 };
 use fak_esp::{
@@ -21,6 +22,7 @@ use fak_esp::{
         self,
         tm1637::{Brightness, Tm1637Screen},
     },
+    metrics,
     moisture::MoistureSensor,
     mqtt, network, restart,
     sound::{self, SoundQueue},
@@ -49,11 +51,10 @@ const DEBUG_TARGETS: &[&str] = &[
 ];
 
 /// How often the latest readings are published.
-const PUBLISH_INTERVAL: mqtt::PublishInterval =
-    match mqtt::PublishInterval::new(Duration::from_secs(60)) {
-        Some(interval) => interval,
-        None => panic!("PUBLISH_INTERVAL must be above zero"),
-    };
+const PUBLISH_INTERVAL: mqtt::PublishInterval = match mqtt::PublishInterval::from_secs(60) {
+    Some(interval) => interval,
+    None => panic!("PUBLISH_INTERVAL must be above zero"),
+};
 
 /// Maximum WiFi transmit power, in units of 0.25 dBm.
 /// The driver rounds it down to a supported step: 30 falls in `[28, 33]`, which gives 28, so 7 dBm
@@ -89,7 +90,13 @@ const NETWORK: network::Config<'static> = network::Config {
     },
     wifi_max_tx_power: Some(WIFI_MAX_TX_POWER),
     // lector-humedad has nothing to switch on or off.
-    actionables: ActionableIds::NONE,
+    actionables: Actionables::NONE,
+    identity: Identity {
+        device_type: env!("CARGO_PKG_NAME"),
+        model: "esp32-c3",
+        firmware_version: config::FIRMWARE_VERSION,
+        zone: config::ZONE,
+    },
 };
 
 fn main() {
@@ -143,9 +150,10 @@ fn main() {
     // See https://www.espboards.dev/blog/esp32-strapping-pins/
     // See https://esp32.com/viewtopic.php?p=83835
 
-    let moisture_gauge = LatestGauge::new(MOISTURE_SENSOR_01);
+    let moisture_gauge =
+        LatestGauge::new(GaugeSpec::new(MOISTURE_SENSOR_01, "%").with_range(0, 100));
     // The voltage of the same sensor, for the person who calibrates it.
-    let moisture_mv_gauge = LatestGauge::new("moisture-01-mv");
+    let moisture_mv_gauge = LatestGauge::new(GaugeSpec::new("moisture-01-mv", "mV"));
     // One slot per calibrated sensor.
     // The `const` block makes a repeated name, or one that can't be saved, fail the build.
     let calibrations = const {
@@ -194,6 +202,7 @@ fn main() {
             }),
         ),
         tasks::forever(TaskFault::Sound, sounds.run(&mut buzzer)),
+        tasks::forever(TaskFault::Metrics, metrics::metrics_loop(&network.mqtt)),
         tasks::until_error(wifi::monitor(&mut network.wifi, |change| {
             sounds.play(match change {
                 LinkChange::Lost => &kirby::DOOR,

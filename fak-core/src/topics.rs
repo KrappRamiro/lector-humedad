@@ -181,47 +181,6 @@ pub const fn is_actionable_id(id: &str) -> bool {
     true
 }
 
-/// The actionables a device has, each one a valid ID (see [`is_actionable_id`]).
-///
-/// [`ActionableIds::new`] is a `const fn`, so an invalid ID in a `const` fails the build instead of restarting the device.
-///
-/// ```
-/// use fak_core::topics::ActionableIds;
-///
-/// const ACTIONABLES: ActionableIds = match ActionableIds::new(&["pump", "light"]) {
-///     Some(ids) => ids,
-///     None => panic!("an actionable ID is empty or holds `/`, `+` or `#`"),
-/// };
-/// assert_eq!(ACTIONABLES.ids(), ["pump", "light"]);
-/// assert!(ActionableIds::new(&["led/on"]).is_none());
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ActionableIds(&'static [&'static str]);
-
-impl ActionableIds {
-    /// No actionables: the device receives no commands.
-    pub const NONE: Self = Self(&[]);
-
-    /// The IDs in `ids`, or `None` if one of them is not valid.
-    #[must_use]
-    pub const fn new(ids: &'static [&'static str]) -> Option<Self> {
-        let mut remaining = ids;
-        while let [id, later_ids @ ..] = remaining {
-            if !is_actionable_id(id) {
-                return None;
-            }
-            remaining = later_ids;
-        }
-        Some(Self(ids))
-    }
-
-    /// The IDs, in the order given to [`ActionableIds::new`].
-    #[must_use]
-    pub const fn ids(self) -> &'static [&'static str] {
-        self.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,19 +314,6 @@ mod tests {
     fn valid_actionable_ids() {
         assert!(is_actionable_id("ping"));
         assert!(is_actionable_id("relay-on"));
-    }
-
-    #[test]
-    fn actionable_ids_reject_an_invalid_one() {
-        assert!(ActionableIds::new(&["ping", "a+b"]).is_none());
-        assert!(ActionableIds::new(&[""]).is_none());
-    }
-
-    #[test]
-    fn actionable_ids_keep_valid_ones() {
-        let ids = ActionableIds::new(&["ping", "relay-on"]);
-        assert_eq!(ids.map(ActionableIds::ids), Some(&["ping", "relay-on"][..]));
-        assert_eq!(ActionableIds::NONE.ids(), [""; 0]);
     }
 
     #[test]

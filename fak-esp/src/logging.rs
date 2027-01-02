@@ -15,11 +15,13 @@ pub const MODULES: &[&str] = &[
     "fak_esp::display",
     "fak_esp::display::tm1637",
     "fak_esp::logging",
+    "fak_esp::metrics",
     "fak_esp::mqtt",
     "fak_esp::network",
     "fak_esp::restart",
     "fak_esp::sntp",
     "fak_esp::sound",
+    "fak_esp::switch",
     "fak_esp::tasks",
     "fak_esp::wifi",
 ];

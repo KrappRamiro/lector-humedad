@@ -12,3 +12,7 @@ pub const MQTT_PORT: u16 = match u16::from_str_radix(env!("CFG_MQTT_PORT"), 10) 
 };
 pub const MQTT_PASSWORD: &str = env!("CFG_MQTT_PASSWORD");
 pub const SNTP_SERVER: &str = env!("CFG_SNTP_SERVER");
+/// Where the device is, or `None` if `cfg.toml` doesn't say it.
+pub const ZONE: Option<&str> = option_env!("CFG_ZONE");
+/// The package version and the Git commit.
+pub const FIRMWARE_VERSION: &str = env!("FIRMWARE_VERSION");

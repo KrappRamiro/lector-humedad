@@ -112,6 +112,9 @@ pub enum CommandError {
     /// The `value` is not one that the actionable takes.
     #[error("`value` must be \"on\" or \"off\"")]
     InvalidValue,
+    /// A newer command for the same actionable arrived before this one ran.
+    #[error("a newer command arrived before this one ran")]
+    Superseded,
     /// The hardware refused. It holds the reason.
     #[error("the device couldn't do it: {0}")]
     Hardware(String),
@@ -124,6 +127,7 @@ impl CommandError {
         match self {
             Self::InvalidPayload => "invalid_payload",
             Self::InvalidValue => "invalid_value",
+            Self::Superseded => "superseded",
             Self::Hardware(_) => "hardware_error",
         }
     }
@@ -262,11 +266,17 @@ mod tests {
         let reasons = [
             CommandError::InvalidPayload.reason(),
             CommandError::InvalidValue.reason(),
+            CommandError::Superseded.reason(),
             CommandError::Hardware(String::new()).reason(),
         ];
         assert_eq!(
             reasons,
-            ["invalid_payload", "invalid_value", "hardware_error"]
+            [
+                "invalid_payload",
+                "invalid_value",
+                "superseded",
+                "hardware_error"
+            ]
         );
     }
 

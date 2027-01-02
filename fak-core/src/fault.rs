@@ -295,16 +295,22 @@ pub enum TaskFault {
     Config,
     /// The sound task ended, `E-84`.
     Sound,
+    /// The metrics task ended, `E-85`.
+    Metrics,
+    /// The task that runs the commands of the switches ended, `E-86`.
+    Switch,
 }
 
 impl TaskFault {
     /// Every variant, for the tests that check the code table.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Sensor,
         Self::Display,
         Self::Publish,
         Self::Config,
         Self::Sound,
+        Self::Metrics,
+        Self::Switch,
     ];
 
     /// The number shown after `E-`.
@@ -316,6 +322,8 @@ impl TaskFault {
             Self::Publish => 0x82,
             Self::Config => 0x83,
             Self::Sound => 0x84,
+            Self::Metrics => 0x85,
+            Self::Switch => 0x86,
         }
     }
 }
@@ -470,7 +478,7 @@ mod tests {
         const SNTP: usize = 2;
         const MQTT: usize = 3;
         const HARDWARE: usize = 8;
-        const TASK: usize = 5;
+        const TASK: usize = 7;
         fn check<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], count: usize) {
             assert_eq!(all.len(), count);
             for (i, a) in all.iter().enumerate() {
@@ -520,7 +528,9 @@ mod tests {
             | TaskFault::Display
             | TaskFault::Publish
             | TaskFault::Config
-            | TaskFault::Sound => (),
+            | TaskFault::Sound
+            | TaskFault::Metrics
+            | TaskFault::Switch => (),
         };
         check(&TaskFault::ALL, TASK);
     }
