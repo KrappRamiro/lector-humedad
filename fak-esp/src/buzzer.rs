@@ -14,7 +14,8 @@ use esp_idf_svc::{
     hal::{
         gpio::{Output, OutputPin, PinDriver},
         ledc::{
-            LedcChannel, LedcDriver, LedcTimer, LedcTimerDriver, LowSpeed, config::TimerConfig,
+            LedcChannel, LedcDriver, LedcTimer, LedcTimerDriver, LowSpeed,
+            config::{Resolution, TimerConfig},
         },
         units::Hertz,
     },
@@ -110,7 +111,11 @@ impl PassiveBuzzer {
         T: LedcTimer<SpeedMode = LowSpeed> + 'static,
         C: LedcChannel<SpeedMode = LowSpeed> + 'static,
     {
-        let config = TimerConfig::default().frequency(Hertz(frequency_hz));
+        // `set_tone` keeps the 80 MHz clock that this configuration picks.
+        // With the default 8 bits, that clock can't go below 306 Hz. With 10 bits it covers 100 to 20000 Hz.
+        let config = TimerConfig::default()
+            .frequency(Hertz(frequency_hz))
+            .resolution(Resolution::Bits10);
         let timer = LedcTimerDriver::new(timer, &config).map_err(BuzzerError::Timer)?;
         let channel = LedcDriver::new(channel, &timer, pin).map_err(BuzzerError::Channel)?;
         Ok(Self {

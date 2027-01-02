@@ -218,6 +218,16 @@ mod tests {
     }
 
     #[test]
+    fn play_stops_at_a_rest_that_fails() {
+        let mut buzzer = FakeBuzzer::breaking(&[Call::Off]);
+        let (result, waits) = play_recorded(&mut buzzer, &[rest(10), tone(1000, 20)]);
+        assert_eq!(result, Err(Call::Off));
+        assert_eq!(waits, [0_u32; 0]);
+        // The rest that fails, then the cleanup.
+        assert_eq!(buzzer.calls, [Call::Off, Call::Off, Call::ResetTone]);
+    }
+
+    #[test]
     fn play_returns_the_first_error() {
         let mut buzzer = FakeBuzzer::breaking(&[Call::On, Call::Off, Call::ResetTone]);
         let (result, _) = play_recorded(&mut buzzer, &[tone(1000, 20)]);

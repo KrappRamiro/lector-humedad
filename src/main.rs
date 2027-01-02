@@ -161,8 +161,8 @@ fn main() {
     .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
     let gauges: [&dyn Gauge; 2] = [&moisture_gauge, &moisture_mv_gauge];
 
-    // The setup is complete. The melody says so, but only at power-on:
-    // a device that restarts by itself after a failure, maybe at night, stays silent.
+    // The setup is complete. The melody says so, but only at power-on.
+    // The boot that follows a restart after a failure plays nothing, so a device that restarts often doesn't repeat it.
     let reset_reason = ResetReason::get();
     log::info!("Setup complete, reset reason: {reset_reason:?}");
     if reset_reason == ResetReason::PowerOn

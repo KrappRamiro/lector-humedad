@@ -19,7 +19,7 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   `fak-esp` uses anyhow only to carry the reason of a restart; public functions return typed `thiserror` errors, and only `tasks::TaskExit` converts into an `anyhow::Error`.
   A restart never comes sooner than 10 s after the failure. A device without a buzzer passes `fak_core::morse::NoBeeper`.
 - `main.rs` plays `fak_core::melody::ONE_UP` right before the tasks start, only if `ResetReason` is `PowerOn`.
-  A restart after a failure and a flash (`USBPeripheral`) are silent, so silence alone doesn't mean that the setup failed.
+  The boot after a failure or a flash (`USBPeripheral`) plays nothing, so a boot without the melody doesn't mean that the setup failed.
 - `fak_esp::adc::adc1` creates the ADC1 driver that analog sensors share.
 - `fak_esp::tasks` runs the device's tasks: `main.rs` lists them with `tasks::forever(TaskFault::..., future)` and `tasks::until_error(wifi::monitor(...))`, and `tasks::run_until_exit` returns the `TaskExit` of the first one that ends.
   All of them run on one thread, in one `block_on`. Don't propose `embassy_executor`: its task functions can't be generic, so each sensor pin, which is its own type, would need a copy of the same task.
