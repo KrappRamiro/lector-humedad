@@ -11,6 +11,7 @@
 //! - [`mqtt`]: connects to a broker, publishes readings and receives commands.
 //! - [`device_config`]: applies, saves and reports the settings that arrive over MQTT.
 //! - [`network`]: brings up WiFi, SNTP and MQTT in order.
+//! - [`sound`]: plays melodies on a passive buzzer, also while the tasks run.
 //! - [`tasks`]: runs the device's tasks side by side until one ends.
 //! - [`display`]: the [`Draw`](display::Draw) trait and the display loop.
 //! - `display::tm1637`, `moisture` and `buzzer`: the feature-gated modules, see below.
@@ -97,8 +98,8 @@
 //!     let exit = tasks::run_until_exit([
 //!         tasks::forever(TaskFault::Display, display::display_loop(&gauge, &mut screen)),
 //!         tasks::forever(TaskFault::Publish, mqtt::publish_loop(&gauges, &network.mqtt, interval)),
-//!         tasks::forever(TaskFault::Config, device_config::config_loop(&network.mqtt, &calibrations, &settings)),
-//!         tasks::until_error(wifi::monitor(&mut network.wifi)),
+//!         tasks::forever(TaskFault::Config, device_config::config_loop(&network.mqtt, &calibrations, &settings, || {})),
+//!         tasks::until_error(wifi::monitor(&mut network.wifi, |_| {})),
 //!     ]);
 //!     restart::fail(&mut screen, &mut buzzer, exit);
 //! }
@@ -117,5 +118,6 @@ pub mod mqtt;
 pub mod network;
 pub mod restart;
 pub mod sntp;
+pub mod sound;
 pub mod tasks;
 pub mod wifi;

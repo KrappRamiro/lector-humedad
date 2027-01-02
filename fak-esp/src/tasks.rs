@@ -22,7 +22,7 @@
 //!             embassy_time::Timer::after_secs(1).await;
 //!         }
 //!     }),
-//!     tasks::until_error(wifi::monitor(wifi)),
+//!     tasks::until_error(wifi::monitor(wifi, |change| log::info!("WiFi: {change:?}"))),
 //! ]);
 //! // The tasks were dropped, so whatever they borrowed is free again.
 //! restart::fail_early(exit)

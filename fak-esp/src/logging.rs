@@ -19,6 +19,7 @@ pub const MODULES: &[&str] = &[
     "fak_esp::network",
     "fak_esp::restart",
     "fak_esp::sntp",
+    "fak_esp::sound",
     "fak_esp::tasks",
     "fak_esp::wifi",
 ];

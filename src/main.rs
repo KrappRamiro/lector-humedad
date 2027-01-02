@@ -4,12 +4,11 @@
 mod config;
 
 use embassy_time::Duration;
-use esp_idf_svc::hal::delay::FreeRtos;
 use fak_core::{
     device_config::{CalibrationSlot, CalibrationSlots},
     fault::TaskFault,
     gauge::{Gauge, LatestGauge},
-    melody,
+    melody::kirby,
     moisture::Calibration,
     topics::ActionableIds,
     tx_power::TxPower,
@@ -23,7 +22,10 @@ use fak_esp::{
         tm1637::{Brightness, Tm1637Screen},
     },
     moisture::MoistureSensor,
-    mqtt, network, restart, tasks, wifi,
+    mqtt, network, restart,
+    sound::{self, SoundQueue},
+    tasks,
+    wifi::{self, LinkChange},
 };
 
 /// The name of the moisture sensor, in its topic and in its saved calibration.
@@ -97,7 +99,7 @@ fn main() {
     // A buzzer failure can only be logged.
     // This board has a passive buzzer on GPIO10.
     // For an active buzzer, comment out the `PassiveBuzzer` line and uncomment the `ActiveBuzzer` one.
-    // An active buzzer has one fixed tone, so remove the startup melody below too.
+    // An active buzzer has one fixed tone, so remove every use of `sound` and `sounds` below too.
     let buzzer = PassiveBuzzer::new(
         peripherals.ledc.timer0,
         peripherals.ledc.channel0,
@@ -118,6 +120,8 @@ fn main() {
     );
 
     // From here on, every failure shows its code and sounds it.
+    // This sound tells the user that the device is on, and that it starts to connect.
+    sound::play_blocking(&mut buzzer, &kirby::PAUSE);
     log::info!("Welcome to lector humedad!");
     log::info!("MQTT host: {}", config::MQTT_HOST);
     log::info!("WiFi SSID: {}", config::WIFI_SSID);
@@ -163,9 +167,10 @@ fn main() {
 
     // The melody tells the user that the setup is complete.
     log::info!("Setup complete");
-    if let Err(e) = melody::play(&mut buzzer, &melody::kirby::ONE_UP, FreeRtos::delay_ms) {
-        log::warn!("playing the startup melody: {e}");
-    }
+    sound::play_blocking(&mut buzzer, &kirby::ONE_UP);
+
+    // From here on, the sound task has the buzzer, and the other tasks leave their melodies in this queue.
+    let sounds = SoundQueue::new();
 
     // The tasks never end. If one does, it's a bug, or the WiFi link stayed down too long.
     // Each task's exit carries its own code.
@@ -184,13 +189,21 @@ fn main() {
         ),
         tasks::forever(
             TaskFault::Config,
-            device_config::config_loop(&network.mqtt, &calibrations, &settings),
+            device_config::config_loop(&network.mqtt, &calibrations, &settings, || {
+                sounds.play(&kirby::GET_TREASURE);
+            }),
         ),
-        tasks::until_error(wifi::monitor(&mut network.wifi)),
+        tasks::forever(TaskFault::Sound, sounds.run(&mut buzzer)),
+        tasks::until_error(wifi::monitor(&mut network.wifi, |change| {
+            sounds.play(match change {
+                LinkChange::Lost => &kirby::DOOR,
+                LinkChange::Back => &kirby::HELPER,
+            });
+        })),
     ]);
 
     // Normally, the code just loops, and nothing reaches beyond here.
     // --- //
-    // `run_until_exit` dropped the tasks, so `screen` is free again.
+    // `run_until_exit` dropped the tasks, so `screen` and `buzzer` are free again.
     restart::fail(&mut screen, &mut buzzer, exit);
 }

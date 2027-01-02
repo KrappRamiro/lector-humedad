@@ -81,6 +81,7 @@ These tasks loop forever, so any of these codes is a bug.
 | `E-81` | The display task ended. | While running. | The serial log, and `display_loop` in `fak-esp/src/display.rs`. |
 | `E-82` | The publish task ended. | While running. | The serial log, and `publish_loop` in `fak-esp/src/mqtt.rs`. |
 | `E-83` | The runtime configuration task ended. | While running. | The serial log, and `config_loop` in `fak-esp/src/device_config.rs`. |
+| `E-84` | The sound task ended. | While running. | The serial log, and `SoundQueue::run` in `fak-esp/src/sound.rs`. |
 
 ## Not yet defined, `E-90` to `E-EF`
 

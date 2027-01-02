@@ -8,7 +8,7 @@
 //!   It can be a piezo or an electromagnetic one, whose coil needs a transistor between the pin and the buzzer.
 //!
 //! The device builds the one it has wired and passes it to [`crate::restart::fail`].
-//! Only [`PassiveBuzzer`] is [`Tunable`], so only it works with [`fak_core::melody::play`].
+//! Only [`PassiveBuzzer`] is [`Tunable`], so only it works with [`crate::sound`].
 
 use esp_idf_svc::{
     hal::{

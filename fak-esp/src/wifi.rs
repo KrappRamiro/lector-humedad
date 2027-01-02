@@ -220,13 +220,28 @@ pub fn connect(
     Ok(esp_wifi)
 }
 
+/// A change of the WiFi link that [`monitor`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkChange {
+    /// The link went down, and the device starts to reconnect.
+    Lost,
+    /// The link is up again.
+    Back,
+}
+
 /// Watches the wifi link forever.
 /// Reconnects after a drop. Returns only when the link stayed down for [`DOWN_LIMIT`].
+///
+/// It calls `on_change` once per change. The call must return quickly, because it holds up every task.
+/// A device with nothing to do there passes `|_| {}`.
 ///
 /// # Errors
 ///
 /// Returns [`WifiError::LinkDown`] when the link stayed down for `DOWN_LIMIT`.
-pub async fn monitor(wifi: &mut EspWifi<'static>) -> Result<Infallible, WifiError> {
+pub async fn monitor(
+    wifi: &mut EspWifi<'static>,
+    mut on_change: impl FnMut(LinkChange),
+) -> Result<Infallible, WifiError> {
     let mut link = WifiLinkMonitor::default();
 
     loop {
@@ -242,6 +257,7 @@ pub async fn monitor(wifi: &mut EspWifi<'static>) -> Result<Infallible, WifiErro
             Action::Wait => {}
             Action::Reconnect => {
                 log::warn!("WiFi link lost, reconnecting");
+                on_change(LinkChange::Lost);
                 if let Err(e) = reconnect(wifi) {
                     log::warn!("Reconnecting to wifi failed: {e}");
                 }
@@ -251,7 +267,10 @@ pub async fn monitor(wifi: &mut EspWifi<'static>) -> Result<Infallible, WifiErro
                     log::debug!("Reconnecting to wifi failed again: {e}");
                 }
             }
-            Action::Recovered => log::info!("Wifi link back"),
+            Action::Recovered => {
+                log::info!("Wifi link back");
+                on_change(LinkChange::Back);
+            }
             Action::Restart => {
                 return Err(WifiError::LinkDown {
                     secs: DOWN_LIMIT.as_secs(),

@@ -64,29 +64,59 @@ pub trait Tunable: Beeper {
 }
 
 /// Plays `notes` on `buzzer`, then switches it off and restores its own tone.
-/// For each note it calls `wait` with the note's length in milliseconds.
+/// For each note it awaits `wait` with the note's length in milliseconds.
+///
+/// Dropping the future in the middle of a melody also switches the buzzer off and restores the tone.
+/// That happens when another task ends: the fault code then sounds on the same buzzer, and needs its own tone.
 ///
 /// # Errors
 ///
 /// Returns the first error of the buzzer, and plays no more notes after it.
 /// Even then it tries both to switch the buzzer off and to restore the tone.
-pub fn play<B: Tunable>(
+pub async fn play<B: Tunable>(
     buzzer: &mut B,
     notes: &[Note],
-    wait: impl FnMut(u32),
+    wait: impl AsyncFnMut(u32),
 ) -> Result<(), B::Error> {
-    let played = play_notes(buzzer, notes, wait);
-    // Both run whatever happened before, so an error doesn't leave the tone on or changed.
-    let silenced = buzzer.set(false);
-    let restored = buzzer.reset_tone();
-    played.and(silenced).and(restored)
+    let mut playing = Playing {
+        buzzer,
+        stopped: false,
+    };
+    let played = play_notes(playing.buzzer, notes, wait).await;
+    played.and(playing.stop())
+}
+
+/// A buzzer in the middle of a melody. Dropping it stops the sound, unless [`stop`](Self::stop) already did.
+struct Playing<'b, B: Tunable> {
+    buzzer: &'b mut B,
+    stopped: bool,
+}
+
+impl<B: Tunable> Playing<'_, B> {
+    /// Switches the buzzer off and restores its own tone.
+    /// It tries both, so an error doesn't leave the tone on or changed, and returns the first error.
+    fn stop(&mut self) -> Result<(), B::Error> {
+        self.stopped = true;
+        let silenced = self.buzzer.set(false);
+        let restored = self.buzzer.reset_tone();
+        silenced.and(restored)
+    }
+}
+
+impl<B: Tunable> Drop for Playing<'_, B> {
+    fn drop(&mut self) {
+        if !self.stopped {
+            // Nobody is left to receive the error.
+            drop(self.stop());
+        }
+    }
 }
 
 /// The notes of [`play`], without the cleanup. It stops at the first error.
-fn play_notes<B: Tunable>(
+async fn play_notes<B: Tunable>(
     buzzer: &mut B,
     notes: &[Note],
-    mut wait: impl FnMut(u32),
+    mut wait: impl AsyncFnMut(u32),
 ) -> Result<(), B::Error> {
     for note in notes {
         match *note {
@@ -96,13 +126,18 @@ fn play_notes<B: Tunable>(
             }
             Note::Rest { .. } => buzzer.set(false)?,
         }
-        wait(note.millis());
+        wait(note.millis()).await;
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
     use super::*;
 
     /// A call on the fake buzzer. It is also the error of a call that fails, so a test sees which one failed.
@@ -160,7 +195,14 @@ mod tests {
     /// Plays `notes`, and returns the result with every wait.
     fn play_recorded(buzzer: &mut FakeBuzzer, notes: &[Note]) -> (Result<(), Call>, Vec<u32>) {
         let mut waits = Vec::new();
-        let result = play(buzzer, notes, |ms| waits.push(ms));
+        let result = {
+            // No wait is pending here, so the first poll plays the whole melody.
+            let playing = pin!(play(buzzer, notes, async |ms| waits.push(ms)));
+            match playing.poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(result) => result,
+                Poll::Pending => panic!("the melody didn't end"),
+            }
+        };
         (result, waits)
     }
 
@@ -231,6 +273,21 @@ mod tests {
         let mut buzzer = FakeBuzzer::breaking(&[Call::ResetTone]);
         let (result, _) = play_recorded(&mut buzzer, &[tone(1000, 20)]);
         assert_eq!(result, Err(Call::ResetTone));
+    }
+
+    #[test]
+    fn a_melody_dropped_in_the_middle_silences_and_restores() {
+        let mut buzzer = FakeBuzzer::default();
+        {
+            let notes = [tone(1000, 20), tone(2000, 30)];
+            let playing = pin!(play(&mut buzzer, &notes, async |_| std::future::pending().await));
+            let poll = playing.poll(&mut Context::from_waker(Waker::noop()));
+            assert_eq!(poll, Poll::Pending);
+        }
+        assert_eq!(
+            buzzer.calls,
+            [Call::SetTone(1000), Call::On, Call::Off, Call::ResetTone]
+        );
     }
 
     #[test]

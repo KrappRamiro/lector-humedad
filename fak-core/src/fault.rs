@@ -293,11 +293,19 @@ pub enum TaskFault {
     Publish,
     /// The runtime configuration task ended, `E-83`.
     Config,
+    /// The sound task ended, `E-84`.
+    Sound,
 }
 
 impl TaskFault {
     /// Every variant, for the tests that check the code table.
-    pub const ALL: [Self; 4] = [Self::Sensor, Self::Display, Self::Publish, Self::Config];
+    pub const ALL: [Self; 5] = [
+        Self::Sensor,
+        Self::Display,
+        Self::Publish,
+        Self::Config,
+        Self::Sound,
+    ];
 
     /// The number shown after `E-`.
     #[must_use]
@@ -307,6 +315,7 @@ impl TaskFault {
             Self::Display => 0x81,
             Self::Publish => 0x82,
             Self::Config => 0x83,
+            Self::Sound => 0x84,
         }
     }
 }
@@ -445,6 +454,7 @@ mod tests {
         assert_eq!(TaskFault::Display.code(), 0x81);
         assert_eq!(TaskFault::Publish.code(), 0x82);
         assert_eq!(TaskFault::Config.code(), 0x83);
+        assert_eq!(TaskFault::Sound.code(), 0x84);
     }
 
     #[test]
@@ -460,7 +470,7 @@ mod tests {
         const SNTP: usize = 2;
         const MQTT: usize = 3;
         const HARDWARE: usize = 8;
-        const TASK: usize = 4;
+        const TASK: usize = 5;
         fn check<T: Copy + PartialEq + std::fmt::Debug>(all: &[T], count: usize) {
             assert_eq!(all.len(), count);
             for (i, a) in all.iter().enumerate() {
@@ -506,7 +516,11 @@ mod tests {
         };
         check(&HardwareFault::ALL, HARDWARE);
         let _ = |f: TaskFault| match f {
-            TaskFault::Sensor | TaskFault::Display | TaskFault::Publish | TaskFault::Config => (),
+            TaskFault::Sensor
+            | TaskFault::Display
+            | TaskFault::Publish
+            | TaskFault::Config
+            | TaskFault::Sound => (),
         };
         check(&TaskFault::ALL, TASK);
     }

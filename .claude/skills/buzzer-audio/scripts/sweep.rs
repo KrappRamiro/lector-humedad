@@ -1,6 +1,7 @@
     // A long marker at 2048 Hz, then 40 semitones from E5 (659 Hz) to G8 (6271 Hz), for response.py.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "a throwaway test")]
     {
+        use esp_idf_svc::hal::delay::FreeRtos;
         use fak_core::{melody::Tunable, morse::Beeper};
         FreeRtos::delay_ms(2500);
         for semitone in -1_i32..40 {

@@ -70,18 +70,18 @@ Don't add recorded audio to the repo. It is public, and the recordings belong to
 
 ## Where the code goes
 
-- Melodies: one module per source, `fak-core/src/melody/<source>.rs`, used as `melody::kirby::DOOR`.
+- Melodies: one module per source, `fak-core/src/melody/<source>.rs`, used as `kirby::DOOR`.
   The source is the game, song or product the sounds come from. A sound of our own goes in `device.rs`.
   A new module needs `pub mod <source>;` in `melody.rs`, `use super::{Note, rest, tone};`, and the test block of `kirby.rs` with its own `MELODIES` table.
   Each melody has a row in that table. The tests check its length, the 10 ms steps and that it is audible, but not whether this buzzer plays it well: only `melody.py` does.
-- Player: `fak_core::melody::play(&mut buzzer, &melody::kirby::DOOR, FreeRtos::delay_ms)`. It always switches the buzzer off and restores the tone of the fault codes.
-  It only takes a `Tunable` buzzer, so not an `ActiveBuzzer`.
-- **It blocks.** During the setup in `main.rs` that is fine. Inside the tasks (`tasks::run_until_exit`) it would stop the sensor and the display until it ends, so a sound there needs an `async` player. That one doesn't exist yet. Whoever writes it must solve:
-  - **Cancellation.** When a task ends, `run_until_exit` drops the others, maybe in the middle of a melody, and the cleanup of `play` doesn't run.
-    The Morse of the fault code would then sound in the wrong tone. A guard whose `Drop` silences the buzzer and calls `reset_tone` fixes it.
-  - **The wait.** `fak-core` doesn't depend on `embassy-time`, so the player takes it as a parameter, like `play`.
-  - **The buzzer.** `main.rs` owns it, and the events happen in library tasks such as `wifi::monitor`, so the event has to reach whoever holds the buzzer.
-- On an error, log a warning. A sound never restarts the device.
+- During the setup in `main.rs`: `sound::play_blocking(&mut buzzer, &kirby::DOOR)`. Nothing else runs until it ends.
+- While the tasks run: `sounds.play(&kirby::DOOR)`, which returns at once. `SoundQueue::run` is the task that owns the buzzer, and plays up to 4 waiting melodies in order.
+  Never call `play_blocking` inside a task: it stops the sensor and the display.
+- **A new event from a library task:** the task takes a callback, like `wifi::monitor` and `device_config::config_loop`, and `main.rs` chooses the sound in it.
+- `melody::play` is the `async` player under both. When a task ends in the middle of a melody, dropping its future silences the buzzer and restores the tone of the fault codes.
+  Like any future, it does nothing until something awaits it: `drop(melody::play(...))` is silent.
+- All of them need a `Tunable` buzzer, so not an `ActiveBuzzer`.
+- A sound that fails only logs a warning. It never restarts the device.
 - Play it every time the event happens. Add a condition only if the user asks for one.
 - LEDC runs with 10 bits of resolution, which allows 100 to 20000 Hz. With 8 bits, `set_tone` fails below 306 Hz.
 
@@ -99,7 +99,16 @@ bash $S/board.sh hear <scratchpad>/demo.elf 8 <scratchpad>/demo.wav
 bash $S/py.sh $S/heard.py <scratchpad>/demo.wav
 ```
 
-Snippet: `FreeRtos::delay_ms(2500);`, then `drop(melody::play(&mut buzzer, &melody::kirby::DOOR, FreeRtos::delay_ms));`. Repeat it, so the user can listen again with the reset button.
+Snippet, which repeats the sound so the user can compare. The reset button starts it again:
+
+```rust
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        sound::play_blocking(&mut buzzer, &kirby::DOOR);
+    }
+```
+
+To hear a sound of an event, trigger the event. For the WiFi ones, add a temporary task to `main.rs` that calls `esp_wifi_disconnect()` after some seconds: `wifi::monitor` notices within 5 s and reconnects.
 
 - **Silence, or an unexpected sound:** read the serial log of the same boot. Beeps on one tone, 2048 Hz, are a fault code in Morse.
 - **A missing low note in `heard.py`** is the weak range of the table, not a bug.

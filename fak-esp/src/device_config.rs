@@ -17,7 +17,7 @@
 //! let slots = const { CalibrationSlots::new([CalibrationSlot::new("moisture-01", DEFAULT)]) };
 //! let store = SettingsStore::open(nvs);
 //! store.load(&slots);
-//! device_config::config_loop(mqtt, &slots, &store).await;
+//! device_config::config_loop(mqtt, &slots, &store, || log::info!("saved")).await;
 //! # }
 //! ```
 
@@ -112,10 +112,14 @@ impl SettingsStore {
 
 /// Applies each `config/desired` and reports the configuration in use: at the start, after each document, and every minute.
 /// A new value is saved first and used only if the save worked, so the device never uses one that a restart would lose.
+///
+/// It calls `on_saved` after each document that saved at least one new value. The call must return quickly, because it holds up every task.
+/// A device with nothing to do there passes `|| {}`.
 pub async fn config_loop<const N: usize>(
     mqtt: &MqttHandle,
     slots: &CalibrationSlots<N>,
     store: &SettingsStore,
+    mut on_saved: impl FnMut(),
 ) {
     let mut outcome = Ok(Rejected::default());
     loop {
@@ -124,7 +128,7 @@ pub async fn config_loop<const N: usize>(
         // The timeout only means that it is time to report again.
         if let Ok(message) = with_timeout(REPORT_INTERVAL, mqtt.receive_desired()).await {
             outcome = match message {
-                DesiredMessage::Document(payload) => apply(&payload, slots, store),
+                DesiredMessage::Document(payload) => apply(&payload, slots, store, &mut on_saved),
                 DesiredMessage::TooBig { bytes } => Err(DocumentError::TooBig { bytes }),
                 DesiredMessage::Cleared => Ok(Rejected::default()),
             };
@@ -136,18 +140,22 @@ pub async fn config_loop<const N: usize>(
 }
 
 /// Saves and uses the changes that `payload` asks for, and returns the parts that were refused.
+/// Calls `on_saved` once if it saved any.
 fn apply<const N: usize>(
     payload: &[u8],
     slots: &CalibrationSlots<N>,
     store: &SettingsStore,
+    on_saved: &mut impl FnMut(),
 ) -> Result<Rejected, DocumentError> {
     let evaluation = evaluate(payload, slots)?;
     let mut rejected = evaluation.rejected;
+    let mut saved_any = false;
     for change in evaluation.changes {
         let name = change.slot.name();
         match store.save(name, change.calibration) {
             Ok(()) => {
                 change.slot.set_saved(change.calibration);
+                saved_any = true;
                 log::info!("new calibration of {name}: {:?}", change.calibration);
             }
             Err(e) => {
@@ -155,6 +163,9 @@ fn apply<const N: usize>(
                 rejected.refuse_calibration(name, &e.to_string());
             }
         }
+    }
+    if saved_any {
+        on_saved();
     }
     Ok(rejected)
 }
