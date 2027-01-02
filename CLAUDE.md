@@ -31,7 +31,12 @@ but is rusty, and is relearning embedded and ESP32 concepts.
   `network::setup` builds it from the MAC and keeps it in `Network::topics`. Build topics through `Topics`; don't format `fak/v1/devices/...` strings by hand.
 - Topics and payloads follow the contract in `../fak-docs/docs/mqtt/organizacion-topicos.md`. Change it there first.
 - Actions arrive on `actionables/{actionable}/command`, and settings on `config/desired`.
-  A device lists its actionables in `network::Config::actionables`, an `ActionableIds` built in a `const` so an invalid one fails the build, and reads their commands with `MqttHandle::receive_command`.
+  A device lists its switches in an `Actionables` built in a `const`, so an invalid one fails the build, and gives it to `network::Config::actionables`.
+  `fak_esp::switch::switch_loop` runs their commands, publishes `state` and answers on `result`. The MQTT thread refuses an invalid command when it arrives.
+  Retained `state` uses QoS 0 on purpose: esp-mqtt can send an old QoS 1 message after a newer one.
+- `lector-humedad` has no actionables, so `examples/switch_bench.rs` tests that code on the same board, with the LED on GPIO8 as the switch.
+  Flash it with `cargo run --release --example switch_bench`, and flash the real firmware afterwards.
+  It leaves a retained `actionables/led/state` on the broker: clear it with an empty retained message.
 - Every device runs `device_config::config_loop`, which answers each `config/desired` on `config/reported`, with a reason for each part it refuses.
   The rules are in `fak_core::device_config`, with host tests; `fak_esp::device_config` only saves (NVS namespace `fak_cal`) and publishes.
   A new setting follows that split, and its document must be parsed without recursion: a retained one that overflows the stack would restart the device on every boot.
@@ -258,6 +263,7 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   firewall blocks port 1883 (NixOS `networking.firewall.allowedTCPPorts`).
 - A board test that waits for an answer after a restart can take one the device sent just before it, and pass without proving anything.
   Wait for a new `online` on `meta/availability` first, and accept only messages with a later `ts`.
+  After a flash, WiFi can fail several attempts and take over a minute: wait for a live `meta/metrics` before the first check.
 - `espefuse summary` leaves the chip stopped in the bootloader, so the device goes silent with no error.
   Run `espflash reset -p /dev/ttyACMn` after it.
 - When the board doesn't do what it should, find the error yourself. The user gave permission for this on 2027-01-01:
@@ -266,6 +272,10 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   Compare what sounded with the serial log of the same boot: a fault code in Morse was once taken for the startup melody.
 - A board on `/dev/ttyACM*` can still be in the middle of wiring.
   When the user said they would tell you, wait for their message before flashing or testing.
+- `EspMqttEvent` doesn't expose the MQTT 5 properties of a message (`responseTopic`, `correlationData`).
+  `fak_esp::mqtt` registers a second C event handler for them. Read them only from whole messages: esp-mqtt doesn't check them against its buffer in a message that arrives in parts.
+- The device ID is the board's MAC and also its MQTT user name, and this repo is public.
+  In docs, tests and pull requests write the made-up `a0b7653f1c22`, never an ID copied from a board's output.
 - Don't pass the MQTT password with `-P`: any process list shows it.
   The mosquitto clients read options from `$XDG_CONFIG_HOME/mosquitto_pub` and `mosquitto_sub`.
 - To test a failure with a broken `cfg.toml` value, keep the value inside

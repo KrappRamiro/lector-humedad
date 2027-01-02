@@ -85,6 +85,24 @@ impl Topics {
         format!("fak/v1/devices/{}/meta/availability", self.device_id)
     }
 
+    /// Topic of the retained document that says what the device is.
+    #[must_use]
+    pub fn identity(&self) -> String {
+        format!("fak/v1/devices/{}/meta/identity", self.device_id)
+    }
+
+    /// Topic of the retained document that lists the readings and the actionables of the device.
+    #[must_use]
+    pub fn capabilities(&self) -> String {
+        format!("fak/v1/devices/{}/meta/capabilities", self.device_id)
+    }
+
+    /// Topic of the health of the device, such as its free memory. Its messages are not retained.
+    #[must_use]
+    pub fn metrics(&self) -> String {
+        format!("fak/v1/devices/{}/meta/metrics", self.device_id)
+    }
+
     /// Topic for one gauge's readings. `name` is the gauge's [`Gauge::name`](crate::gauge::Gauge::name)
     #[must_use]
     pub fn reading(&self, name: &str) -> String {
@@ -97,6 +115,24 @@ impl Topics {
     pub fn command(&self, actionable: &str) -> String {
         format!(
             "fak/v1/devices/{}/actionables/{actionable}/command",
+            self.device_id
+        )
+    }
+
+    /// Topic where the device answers the commands of one actionable.
+    #[must_use]
+    pub fn result(&self, actionable: &str) -> String {
+        format!(
+            "fak/v1/devices/{}/actionables/{actionable}/result",
+            self.device_id
+        )
+    }
+
+    /// Topic of the retained message with the current state of one actionable.
+    #[must_use]
+    pub fn state(&self, actionable: &str) -> String {
+        format!(
+            "fak/v1/devices/{}/actionables/{actionable}/state",
             self.device_id
         )
     }
@@ -122,14 +158,14 @@ impl Topics {
             .strip_prefix(self.device_id.as_str())?
             .strip_prefix("/actionables/")?
             .strip_suffix("/command")?;
-        is_actionable_id(actionable).then_some(actionable)
+        is_name_segment(actionable).then_some(actionable)
     }
 }
 
-/// Whether `id` can name an actionable: not empty, and without `/`, `+` or `#`.
+/// Whether `id` can name an actionable or a reading, as one segment of a topic: not empty, and without `/`, `+` or `#`.
 /// A `/` would add a topic level, and `+` or `#` would make the subscribe filter a wildcard.
 #[must_use]
-pub const fn is_actionable_id(id: &str) -> bool {
+pub const fn is_name_segment(id: &str) -> bool {
     if id.is_empty() {
         return false;
     }
@@ -143,47 +179,6 @@ pub const fn is_actionable_id(id: &str) -> bool {
         remaining = rest;
     }
     true
-}
-
-/// The actionables a device has, each one a valid ID (see [`is_actionable_id`]).
-///
-/// [`ActionableIds::new`] is a `const fn`, so an invalid ID in a `const` fails the build instead of restarting the device.
-///
-/// ```
-/// use fak_core::topics::ActionableIds;
-///
-/// const ACTIONABLES: ActionableIds = match ActionableIds::new(&["pump", "light"]) {
-///     Some(ids) => ids,
-///     None => panic!("an actionable ID is empty or holds `/`, `+` or `#`"),
-/// };
-/// assert_eq!(ACTIONABLES.ids(), ["pump", "light"]);
-/// assert!(ActionableIds::new(&["led/on"]).is_none());
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ActionableIds(&'static [&'static str]);
-
-impl ActionableIds {
-    /// No actionables: the device receives no commands.
-    pub const NONE: Self = Self(&[]);
-
-    /// The IDs in `ids`, or `None` if one of them is not valid.
-    #[must_use]
-    pub const fn new(ids: &'static [&'static str]) -> Option<Self> {
-        let mut remaining = ids;
-        while let [id, later_ids @ ..] = remaining {
-            if !is_actionable_id(id) {
-                return None;
-            }
-            remaining = later_ids;
-        }
-        Some(Self(ids))
-    }
-
-    /// The IDs, in the order given to [`ActionableIds::new`].
-    #[must_use]
-    pub const fn ids(self) -> &'static [&'static str] {
-        self.0
-    }
 }
 
 #[cfg(test)]
@@ -249,6 +244,33 @@ mod tests {
     }
 
     #[test]
+    fn result_and_state_topic_layout() {
+        let topics = fixture_topics();
+        assert_eq!(
+            topics.result("pump"),
+            "fak/v1/devices/a0b7653f1c22/actionables/pump/result"
+        );
+        assert_eq!(
+            topics.state("pump"),
+            "fak/v1/devices/a0b7653f1c22/actionables/pump/state"
+        );
+    }
+
+    #[test]
+    fn meta_topic_layout() {
+        let topics = fixture_topics();
+        assert_eq!(
+            topics.identity(),
+            "fak/v1/devices/a0b7653f1c22/meta/identity"
+        );
+        assert_eq!(
+            topics.capabilities(),
+            "fak/v1/devices/a0b7653f1c22/meta/capabilities"
+        );
+        assert_eq!(topics.metrics(), "fak/v1/devices/a0b7653f1c22/meta/metrics");
+    }
+
+    #[test]
     fn config_topic_layout() {
         let topics = fixture_topics();
         assert_eq!(
@@ -289,28 +311,15 @@ mod tests {
     }
 
     #[test]
-    fn valid_actionable_ids() {
-        assert!(is_actionable_id("ping"));
-        assert!(is_actionable_id("relay-on"));
+    fn valid_name_segments() {
+        assert!(is_name_segment("ping"));
+        assert!(is_name_segment("relay-on"));
     }
 
     #[test]
-    fn actionable_ids_reject_an_invalid_one() {
-        assert!(ActionableIds::new(&["ping", "a+b"]).is_none());
-        assert!(ActionableIds::new(&[""]).is_none());
-    }
-
-    #[test]
-    fn actionable_ids_keep_valid_ones() {
-        let ids = ActionableIds::new(&["ping", "relay-on"]);
-        assert_eq!(ids.map(ActionableIds::ids), Some(&["ping", "relay-on"][..]));
-        assert_eq!(ActionableIds::NONE.ids(), [""; 0]);
-    }
-
-    #[test]
-    fn invalid_actionable_ids() {
+    fn invalid_name_segments() {
         for name in ["", "led/on", "a+b", "#"] {
-            assert!(!is_actionable_id(name), "{name:?}");
+            assert!(!is_name_segment(name), "{name:?}");
         }
     }
 

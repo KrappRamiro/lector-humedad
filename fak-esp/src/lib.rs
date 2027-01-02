@@ -10,6 +10,8 @@
 //! - [`sntp`]: syncs the clock with a time server.
 //! - [`mqtt`]: connects to a broker, publishes readings and receives commands.
 //! - [`device_config`]: applies, saves and reports the settings that arrive over MQTT.
+//! - [`metrics`]: reports the health of the device over MQTT.
+//! - [`switch`]: runs the commands for the outputs that are on or off.
 //! - [`network`]: brings up WiFi, SNTP and MQTT in order.
 //! - [`sound`]: plays melodies on a passive buzzer, also while the tasks run.
 //! - [`tasks`]: runs the device's tasks side by side until one ends.
@@ -46,13 +48,13 @@
 //! The boot sequence of a device, shortened from the `main` of `lector-humedad`.
 //!
 //! ```no_run
-//! # use fak_core::{device_config::CalibrationSlots, fault::TaskFault, gauge::{Gauge, LatestGauge}, topics::ActionableIds};
+//! # use fak_core::{device_config::CalibrationSlots, fault::TaskFault, actionable::Actionables, gauge::{Gauge, GaugeSpec, LatestGauge}, meta::Identity};
 //! # use fak_esp::{
 //! #     adc, boot,
 //! #     buzzer::PassiveBuzzer,
 //! #     device_config::{self, SettingsStore},
 //! #     display::{self, tm1637::{Brightness, Tm1637Screen}},
-//! #     mqtt, network, restart, tasks, wifi,
+//! #     metrics, mqtt, network, restart, tasks, wifi,
 //! # };
 //! // Placeholder values. A real device reads them from its own configuration.
 //! const NETWORK: network::Config<'static> = network::Config {
@@ -61,8 +63,14 @@
 //!     broker: mqtt::Broker { host: "192.168.1.10", port: 1883, password: "broker-password" },
 //!     // `None` keeps the driver default. See `fak_core::tx_power::TxPower`.
 //!     wifi_max_tx_power: None,
-//!     // A device that lists actionables reads their commands with `mqtt::MqttHandle::receive_command`, in a task of its own.
-//!     actionables: ActionableIds::NONE,
+//!     // A device that lists actionables runs their commands with `switch::switch_loop`, in a task of its own.
+//!     actionables: Actionables::NONE,
+//!     identity: Identity {
+//!         device_type: env!("CARGO_PKG_NAME"),
+//!         model: "esp32-c3",
+//!         firmware_version: env!("CARGO_PKG_VERSION"),
+//!         zone: None,
+//!     },
 //! };
 //!
 //! fn main() {
@@ -89,9 +97,9 @@
 //!         .unwrap_or_else(|e| restart::fail(&mut screen, &mut buzzer, e));
 //!
 //!     // A sensor task stores its readings here; see `moisture::MoistureSensor::run`.
-//!     let gauge = LatestGauge::new("moisture-01");
+//!     let gauge = LatestGauge::new(const { GaugeSpec::new("moisture-01", "%").with_range(0, 100) });
 //!     let gauges: [&dyn Gauge; 1] = [&gauge];
-//!     let interval = mqtt::PublishInterval::new(embassy_time::Duration::from_secs(60))
+//!     let interval = mqtt::PublishInterval::from_secs(60)
 //!         .expect("the interval is above zero");
 //!     // No sensor of this example takes a calibration, so the list of slots is empty.
 //!     let calibrations = CalibrationSlots::new([]);
@@ -99,6 +107,7 @@
 //!         tasks::forever(TaskFault::Display, display::display_loop(&gauge, &mut screen)),
 //!         tasks::forever(TaskFault::Publish, mqtt::publish_loop(&gauges, &network.mqtt, interval)),
 //!         tasks::forever(TaskFault::Config, device_config::config_loop(&network.mqtt, &calibrations, &settings, || {})),
+//!         tasks::forever(TaskFault::Metrics, metrics::metrics_loop(&network.mqtt)),
 //!         tasks::until_error(wifi::monitor(&mut network.wifi, |_| {})),
 //!     ]);
 //!     restart::fail(&mut screen, &mut buzzer, exit);
@@ -112,6 +121,7 @@ pub mod device_config;
 pub mod diagnostics;
 pub mod display;
 pub mod logging;
+pub mod metrics;
 #[cfg(feature = "moisture")]
 pub mod moisture;
 pub mod mqtt;
@@ -119,5 +129,6 @@ pub mod network;
 pub mod restart;
 pub mod sntp;
 pub mod sound;
+pub mod switch;
 pub mod tasks;
 pub mod wifi;

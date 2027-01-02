@@ -4,7 +4,7 @@
 
 use fak_core::cfg::Cfg;
 use serde::Deserialize;
-use std::{fs, io};
+use std::{env, fs, io, process::Command};
 
 /// The SNTP server used when `cfg.toml` doesn't set `sntp_server`.
 const DEFAULT_SNTP_SERVER: &str = "0.pool.ntp.org";
@@ -31,6 +31,29 @@ struct Config {
     mqtt_port: Option<u16>,
     mqtt_password: String,
     sntp_server: Option<String>,
+    zone: Option<String>,
+}
+
+/// The package version and the Git commit, for example `0.1.0+ae73651`.
+/// Without Git or its history, such as in a source archive, it is the package version alone.
+fn firmware_version() -> String {
+    let package = env::var("CARGO_PKG_VERSION").expect("Cargo sets it for every build script");
+    // Git adds a line to this file on every commit, checkout and rebase, so the commit in the version is never old.
+    // It says nothing about changes that were not committed.
+    if let Some(log) = git(&["rev-parse", "--git-path", "logs/HEAD"]) {
+        println!("cargo::rerun-if-changed={log}");
+    }
+    match git(&["rev-parse", "--short", "HEAD"]) {
+        Some(commit) => format!("{package}+{commit}"),
+        None => package,
+    }
+}
+
+/// What a Git command prints, or `None` if it fails.
+fn git(arguments: &[&str]) -> Option<String> {
+    let output = Command::new("git").args(arguments).output().ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    output.status.success().then(|| text.trim().to_owned())
 }
 
 fn main() {
@@ -58,6 +81,7 @@ fn main() {
         mqtt_port: config.mqtt_port.unwrap_or(DEFAULT_MQTT_PORT),
         mqtt_password: &config.mqtt_password,
         sntp_server: config.sntp_server.as_deref().unwrap_or(DEFAULT_SNTP_SERVER),
+        zone: config.zone.as_deref(),
     };
     // Checking here turns a bad value into a build error instead of a boot loop on the device.
     cfg.check().unwrap_or_else(|e| panic!("cfg.toml: {e}"));
@@ -70,6 +94,11 @@ fn main() {
     println!("cargo::rustc-env=CFG_MQTT_PORT={}", cfg.mqtt_port);
     println!("cargo::rustc-env=CFG_MQTT_PASSWORD={}", cfg.mqtt_password);
     println!("cargo::rustc-env=CFG_SNTP_SERVER={}", cfg.sntp_server);
+    // Without a zone the variable is not set, and `option_env!` gives `None`.
+    if let Some(zone) = cfg.zone {
+        println!("cargo::rustc-env=CFG_ZONE={zone}");
+    }
+    println!("cargo::rustc-env=FIRMWARE_VERSION={}", firmware_version());
 
     embuild::espidf::sysenv::output();
 }

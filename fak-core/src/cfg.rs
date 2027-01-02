@@ -9,6 +9,9 @@ use thiserror::Error;
 /// The most bytes an SSID can have: the WiFi driver stores it in 32.
 const SSID_MAX_BYTES: usize = 32;
 
+/// The most bytes a zone can have, so `meta/identity` stays small.
+const ZONE_MAX_BYTES: usize = 64;
+
 /// The values of `cfg.toml`, with the defaults already filled in.
 #[derive(Debug, Clone, Copy)]
 pub struct Cfg<'a> {
@@ -24,6 +27,8 @@ pub struct Cfg<'a> {
     pub mqtt_password: &'a str,
     /// The host name or IP address of the time server.
     pub sntp_server: &'a str,
+    /// Where the device is, for `meta/identity`. `None` leaves it out.
+    pub zone: Option<&'a str>,
 }
 
 /// A value in `cfg.toml` that breaks a rule.
@@ -52,6 +57,9 @@ pub enum CfgError {
     /// The SSID doesn't fit in the WiFi driver.
     #[error("`wifi_ssid` can't be longer than {SSID_MAX_BYTES} bytes")]
     SsidTooLong,
+    /// The zone is too long for `meta/identity`.
+    #[error("`zone` can't be longer than {ZONE_MAX_BYTES} bytes")]
+    ZoneTooLong,
     /// The WiFi password can't be a WPA2 passphrase.
     #[error("`wifi_password` must have 8 to 63 characters")]
     WifiPasswordLength,
@@ -89,7 +97,10 @@ impl Cfg<'_> {
                 Some("your-mqtt-password"),
             ),
             ("sntp_server", self.sntp_server, None),
-        ] {
+        ]
+        .into_iter()
+        .chain(self.zone.map(|zone| ("zone", zone, None)))
+        {
             if value.is_empty() {
                 return Err(CfgError::Empty { key });
             }
@@ -103,6 +114,9 @@ impl Cfg<'_> {
         // `len` counts bytes, the same unit as both limits.
         if self.wifi_ssid.len() > SSID_MAX_BYTES {
             return Err(CfgError::SsidTooLong);
+        }
+        if self.zone.is_some_and(|zone| zone.len() > ZONE_MAX_BYTES) {
+            return Err(CfgError::ZoneTooLong);
         }
         if !(8..=63).contains(&self.wifi_password.len()) {
             return Err(CfgError::WifiPasswordLength);
@@ -134,6 +148,7 @@ mod tests {
         mqtt_port: 1883,
         mqtt_password: "secret",
         sntp_server: "0.pool.ntp.org",
+        zone: Some("greenhouse-1/north-bed"),
     };
 
     /// The fixture with `value` in the text field `key`.
@@ -145,17 +160,19 @@ mod tests {
             "mqtt_host" => &mut cfg.mqtt_host,
             "mqtt_password" => &mut cfg.mqtt_password,
             "sntp_server" => &mut cfg.sntp_server,
+            "zone" => cfg.zone.as_mut().expect("the fixture has a zone"),
             _ => panic!("no text field `{key}`"),
         } = value;
         cfg
     }
 
-    const TEXT_KEYS: [&str; 5] = [
+    const TEXT_KEYS: [&str; 6] = [
         "wifi_ssid",
         "wifi_password",
         "mqtt_host",
         "mqtt_password",
         "sntp_server",
+        "zone",
     ];
 
     #[test]
@@ -204,6 +221,24 @@ mod tests {
         // 'ñ' is 2 bytes, so 17 of them are 34 bytes.
         for ssid in ["a".repeat(33), "ñ".repeat(17)] {
             assert_eq!(with("wifi_ssid", &ssid).check(), Err(CfgError::SsidTooLong));
+        }
+    }
+
+    #[test]
+    fn zone_is_optional() {
+        let cfg = Cfg {
+            zone: None,
+            ..FIXTURE_CFG
+        };
+        assert_eq!(cfg.check(), Ok(()));
+    }
+
+    #[test]
+    fn zone_limit_counts_bytes() {
+        assert_eq!(with("zone", &"a".repeat(64)).check(), Ok(()));
+        // 'ñ' is 2 bytes, so 33 of them are 66 bytes.
+        for zone in ["a".repeat(65), "ñ".repeat(33)] {
+            assert_eq!(with("zone", &zone).check(), Err(CfgError::ZoneTooLong));
         }
     }
 

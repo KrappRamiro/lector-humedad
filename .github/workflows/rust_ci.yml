@@ -41,6 +41,7 @@ jobs:
           wifi_password = "ci-wifi-password"
           mqtt_host = "ci-mqtt-host"
           mqtt_password = "ci-mqtt-password"
+          zone = "ci-zone"
           EOF
       - name: Run checks
         run: devenv test --no-tui
