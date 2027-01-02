@@ -210,6 +210,10 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   It still compiles ESP-IDF three times: Cargo rebuilds it when the features of a shared dependency (`syn`) change with the packages and features selected.
 - ESP-IDF ignores an unknown or misspelled key in `sdkconfig.defaults`, and the build passes with the default value.
   `check-sdkconfig` (in the gate) compares each line with the generated `sdkconfig`.
+- To see what takes space in the firmware, don't pass `-Wl,-Map` to the linker: ESP-IDF's own `-Map` flag wins, and no file appears at your path.
+  The final link already overwrites `target/riscv32imc-esp-espidf/release/build/esp-idf-sys/<hash>/out/build/libespidf.map`: take the newest one, which names `lector_humedad`.
+  Read it with `~/.espressif/python_env/idf6.1_*/bin/python3 -m esp_idf_size --archives <map>`.
+  The size it gives `libesp_stdio.a` is really the text strings of all the C libraries, which the linker merges there.
 - `.githooks/pre-push` runs the gate, and `enterShell` turns it on with `core.hooksPath`.
   It checks the working tree, uncommitted changes included. A cold run takes about 5 minutes, so push in the background from an agent.
 - An old mtime on `target/*/build/esp-idf-sys/*/out/main/idf_component.yml`
