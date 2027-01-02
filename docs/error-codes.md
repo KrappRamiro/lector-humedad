@@ -83,7 +83,7 @@ These tasks loop forever, so any of these codes is a bug.
 | `E-83` | The runtime configuration task ended. | While running. | The serial log, and `config_loop` in `fak-esp/src/device_config.rs`. |
 | `E-84` | The sound task ended. | While running. | The serial log, and `SoundQueue::run` in `fak-esp/src/sound.rs`. |
 | `E-85` | The metrics task ended. | While running. | The serial log, and `metrics_loop` in `fak-esp/src/metrics.rs`. |
-| `E-86` | The task that runs the commands of the switches ended. | While running. | The serial log, and `switch_loop` in `fak-esp/src/switch.rs`. |
+| `E-86` | The task that runs the commands of the switches ended: an output didn't go to its safe value, or the lists of switches in the firmware differ. | While running. | The serial log, and `switch_loop` in `fak-esp/src/switch.rs`. |
 
 ## Not yet defined, `E-90` to `E-EF`
 

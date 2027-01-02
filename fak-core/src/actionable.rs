@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, value::RawValue};
 use thiserror::Error;
 
-use crate::topics::is_actionable_id;
+use crate::topics::is_name_segment;
 
 /// Whether a switch is on or off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,14 +70,14 @@ impl Actionables {
     /// No actionables: the device receives no commands.
     pub const NONE: Self = Self(&[]);
 
-    /// The actionables in `switches`, or `None` if an ID is repeated or not valid (see [`is_actionable_id`]).
+    /// The actionables in `switches`, or `None` if an ID is repeated or not valid (see [`is_name_segment`]).
     /// It is a `const fn`, so a wrong ID in a `const` fails the build instead of restarting the device.
     #[must_use]
     pub const fn new(switches: &'static [Switch]) -> Option<Self> {
         // A `const fn` can't use iterators, so each step takes the first switch off the list.
         let mut remaining = switches;
         while let [switch, later_switches @ ..] = remaining {
-            if !is_actionable_id(switch.id) || has_id(later_switches, switch.id) {
+            if !is_name_segment(switch.id) || has_id(later_switches, switch.id) {
                 return None;
             }
             remaining = later_switches;

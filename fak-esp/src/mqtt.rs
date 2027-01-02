@@ -15,7 +15,7 @@
 //! A new configuration report replaces one that was not sent yet.
 //!
 //! What describes the device (its availability, identity, capabilities and switch states) is sent again after every connection.
-//! A message that fails waits 1 s for another try, and doesn't hold back the others.
+//! A message that fails is tried again within 1 s, and doesn't hold back the others.
 use embassy_futures::select::{Either, Either6, select, select6};
 use embassy_sync::channel::Channel;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -36,7 +36,8 @@ use esp_idf_svc::sys::{
 };
 use fak_core::actionable::{self, Actionables, CommandError, SwitchState};
 use fak_core::fault::{Fault, HasFault, MqttFault};
-use fak_core::gauge::Gauge;
+use fak_core::gauge::{self, Gauge};
+pub use fak_core::interval::PublishInterval;
 use fak_core::meta::{self, Identity};
 use fak_core::newest::NewestByName;
 use fak_core::payload;
@@ -221,6 +222,27 @@ impl Shared {
         }
     }
 
+    /// Keeps the new state of a switch, and makes the MQTT thread publish it.
+    fn report_state(&self, actionable: &'static str, state: SwitchState, ts: u64) {
+        let payload = actionable::state(state, ts);
+        let mut states = lock(&self.states);
+        if let Some(reported) = states
+            .iter_mut()
+            .find(|reported| reported.actionable == actionable)
+        {
+            reported.payload = payload;
+            reported.owed = true;
+        } else {
+            states.push(ReportedState {
+                actionable,
+                payload,
+                owed: true,
+            });
+        }
+        drop(states);
+        self.state_changed.signal(());
+    }
+
     /// Queues the answer to a command, if its sender asked for one. It never waits.
     fn answer(
         &self,
@@ -330,7 +352,9 @@ unsafe extern "C" fn on_data(
     let event = unsafe { &*data.cast::<esp_mqtt_event_t>() };
     // Only a whole message has properties that are safe to read.
     // esp-mqtt doesn't check them against its buffer, so in a chunked message they can point past it.
-    let whole = event.current_data_offset == 0 && event.data_len == event.total_data_len;
+    let whole = event.current_data_offset == 0
+        && event.data_len >= 0
+        && event.data_len == event.total_data_len;
     if context.shared.taken.load(Ordering::Acquire) || !whole {
         return;
     }
@@ -349,7 +373,13 @@ unsafe extern "C" fn on_data(
     }
     // SAFETY: with MQTT 5, esp-mqtt allocates the properties with the client, and fills them before it posts this event.
     let reply_to = unsafe { event.property.as_ref() }.and_then(|property| {
-        // SAFETY: the same as for the topic above.
+        // esp-mqtt checks the length of the response topic against the message, but not this one.
+        // The broker refuses a message whose properties don't add up, and this limit keeps the read near the buffer if one doesn't.
+        if usize::from(property.correlation_data_len) > MAX_CORRELATION_BYTES {
+            log::warn!("no answer for a command on {topic}: its correlation data is over {MAX_CORRELATION_BYTES} bytes");
+            return None;
+        }
+        // SAFETY: the same as for the topic above, and the correlation data also relies on the broker, as the comment before says.
         let (response_topic, correlation) = unsafe {
             (
                 bytes(property.response_topic, property.response_topic_len),
@@ -395,12 +425,6 @@ fn reply_to(
         log::warn!("no answer for a command on {topic}: its response topic is not {own_topic}");
         return None;
     }
-    if correlation.len() > MAX_CORRELATION_BYTES {
-        log::warn!(
-            "no answer for a command on {topic}: its correlation data has more than {MAX_CORRELATION_BYTES} bytes"
-        );
-        return None;
-    }
     Some(ReplyTo {
         correlation: correlation.to_vec(),
     })
@@ -443,6 +467,7 @@ fn on_command(context: &HandlerContext, topic: &str, payload: &[u8], reply_to: O
             &Err(CommandError::Superseded),
         );
     }
+    diagnostics::log_memory("esp-mqtt");
 }
 
 fn client_config<'a>(
@@ -554,25 +579,9 @@ impl MqttHandle {
     }
 
     /// Publishes the state of a switch on its `state` topic, now and after every connection. It never waits.
-    /// `ts` is when the switch took that state, in Unix seconds.
+    /// `ts` is when the last command ran, or when the device put the switch in its safe value, in Unix seconds.
     pub fn report_state(&self, actionable: &'static str, state: SwitchState, ts: u64) {
-        let payload = actionable::state(state, ts);
-        let mut states = lock(&self.shared.states);
-        if let Some(reported) = states
-            .iter_mut()
-            .find(|reported| reported.actionable == actionable)
-        {
-            reported.payload = payload;
-            reported.owed = true;
-        } else {
-            states.push(ReportedState {
-                actionable,
-                payload,
-                owed: true,
-            });
-        }
-        drop(states);
-        self.shared.state_changed.signal(());
+        self.shared.report_state(actionable, state, ts);
     }
 
     /// Publishes `document` on `meta/metrics`. It never waits, and a device that is offline drops it.
@@ -601,6 +610,9 @@ impl MqttHandle {
 /// On every connection the thread subscribes to the command topic of each one, and [`MqttHandle::receive_command`] returns what arrives.
 /// It also subscribes to `config/desired`, for [`config_loop`](crate::device_config::config_loop).
 ///
+/// The first connection publishes the `safe_value` of each switch as its state.
+/// So every output must already be in it: create each [`GpioSwitch`](crate::switch::GpioSwitch) before the network.
+///
 /// Each call leaks one small `Shared` struct, because the thread that uses it runs forever.
 /// Call it once per boot.
 ///
@@ -621,6 +633,11 @@ pub fn start(
     // One `Shared` per client, leaked to get a `&'static`.
     // `start` runs once per boot and the thread runs forever, so nothing would ever free it.
     let shared: &'static Shared = Box::leak(Box::new(Shared::new()));
+    // The broker can still hold the states from before this boot, and the tasks that report the new ones start much later.
+    // So the safe states are owed from the start, and they go out before `online`.
+    for switch in actionables.switches() {
+        shared.report_state(switch.id, switch.safe_value, sntp::unix_secs());
+    }
     // Both handlers run until the device restarts, so their context is leaked too.
     let context: &'static HandlerContext = Box::leak(Box::new(HandlerContext {
         shared,
@@ -659,52 +676,16 @@ pub fn start(
     })
 }
 
-/// How often [`publish_loop`] publishes, in whole seconds and never zero.
-///
-/// A zero interval makes the ticker fire on every poll and floods the readings queue.
-/// [`PublishInterval::from_secs`] is a `const fn`, so a zero interval in a `const` fails the build.
-///
-/// ```no_run
-/// use fak_esp::mqtt::PublishInterval;
-///
-/// const EVERY_MINUTE: PublishInterval = match PublishInterval::from_secs(60) {
-///     Some(interval) => interval,
-///     None => panic!("the publish interval must be above zero"),
-/// };
-/// assert_eq!(EVERY_MINUTE.expiry_s(), 180);
-/// assert!(PublishInterval::from_secs(0).is_none());
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PublishInterval {
-    secs: u32,
-}
-
-impl PublishInterval {
-    /// Returns `None` if `secs` is zero.
-    #[must_use]
-    pub const fn from_secs(secs: u32) -> Option<Self> {
-        if secs == 0 {
-            return None;
-        }
-        Some(Self { secs })
-    }
-
-    /// The interval in seconds.
-    #[must_use]
-    pub const fn secs(self) -> u32 {
-        self.secs
-    }
-
-    /// How long the broker keeps a reading, in seconds: three intervals, so it survives two that were lost.
-    #[must_use]
-    pub const fn expiry_s(self) -> u32 {
-        self.secs.saturating_mul(3)
-    }
-}
-
 /// Describes the gauges on `meta/capabilities`, and then queues the latest reading of each one every `interval`.
 /// Gauges with no reading yet are skipped, so the retained message is never overwritten.
+///
+/// It ends at once if two gauges have the same name, because both would publish on the same topic.
+/// The device then shows `E-82`, so the mistake is seen the first time it runs.
 pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle, interval: PublishInterval) {
+    if let Some(name) = gauge::repeated_name(gauges) {
+        log::error!("two gauges are called {name}");
+        return;
+    }
     // Built from the same gauges and interval that the loop uses, so the document can't say something else.
     mqtt.shared.capabilities.signal(meta::capabilities(
         gauges,
@@ -728,7 +709,7 @@ pub async fn publish_loop(gauges: &[&dyn Gauge], mqtt: &MqttHandle, interval: Pu
     }
 }
 
-/// How long the MQTT thread waits before it tries again what failed.
+/// The longest the MQTT thread waits before it tries again what failed. Any other message makes it try sooner.
 const RETRY_DELAY: embassy_time::Duration = embassy_time::Duration::from_secs(1);
 
 /// The client, and the properties that go with each message.
@@ -782,17 +763,18 @@ impl Publisher {
 /// What the device sends after every connection, apart from the states of its switches.
 #[derive(Debug, Clone, Copy)]
 enum Opening {
-    Online,
     Subscriptions,
+    Online,
     Identity,
     Capabilities,
 }
 
 impl Opening {
     /// Every one, in the order they go out.
+    /// The subscriptions go before `online`: the broker drops a command that someone sends on seeing `online` if nobody is subscribed to it yet.
     const ALL: [Self; 4] = [
-        Self::Online,
         Self::Subscriptions,
+        Self::Online,
         Self::Identity,
         Self::Capabilities,
     ];
@@ -1009,7 +991,7 @@ fn still_owed(what: &str, sent: Result<(), EspError>) -> bool {
             false
         }
         Err(e) => {
-            log::warn!("sending {what} failed, trying again in 1 s: {e}");
+            log::warn!("sending {what} failed, trying again within 1 s: {e}");
             true
         }
     }

@@ -100,6 +100,9 @@ pub struct Metrics {
     pub heap_free: u32,
     /// The least free memory since the device booted, in bytes.
     pub heap_min_free: u32,
+    /// The largest free block of memory, in bytes.
+    /// Much less than `heap_free` means the memory is fragmented, and a large allocation can fail.
+    pub heap_largest_block: u32,
     /// Why the device booted the last time.
     pub reset_reason: &'static str,
     /// When the metrics were taken, in Unix seconds.
@@ -113,6 +116,7 @@ pub fn metrics(metrics: &Metrics) -> String {
         "uptime_s": metrics.uptime_s,
         "heap_free": metrics.heap_free,
         "heap_min_free": metrics.heap_min_free,
+        "heap_largest_block": metrics.heap_largest_block,
         "reset_reason": metrics.reset_reason,
         "ts": metrics.ts,
     });
@@ -142,6 +146,7 @@ mod tests {
         rssi: Some(-67),
         heap_free: 142_000,
         heap_min_free: 120_000,
+        heap_largest_block: 90_000,
         reset_reason: "power-on",
         ts: 1_082_728_800,
     };
@@ -229,6 +234,7 @@ mod tests {
                 "rssi": -67,
                 "heap_free": 142_000,
                 "heap_min_free": 120_000,
+                "heap_largest_block": 90000,
                 "reset_reason": "power-on",
                 "ts": 1_082_728_800
             })

@@ -151,9 +151,9 @@ fn main() {
     // See https://esp32.com/viewtopic.php?p=83835
 
     let moisture_gauge =
-        LatestGauge::new(GaugeSpec::new(MOISTURE_SENSOR_01, "%").with_range(0, 100));
+        LatestGauge::new(const { GaugeSpec::new(MOISTURE_SENSOR_01, "%").with_range(0, 100) });
     // The voltage of the same sensor, for the person who calibrates it.
-    let moisture_mv_gauge = LatestGauge::new(GaugeSpec::new("moisture-01-mv", "mV"));
+    let moisture_mv_gauge = LatestGauge::new(const { GaugeSpec::new("moisture-01-mv", "mV") });
     // One slot per calibrated sensor.
     // The `const` block makes a repeated name, or one that can't be saved, fail the build.
     let calibrations = const {

@@ -23,7 +23,9 @@
 //! assert_eq!(gauge.latest(), None);
 //! ```
 
-use std::cell::Cell;
+use std::{cell::Cell, collections::BTreeSet};
+
+use crate::topics::is_name_segment;
 
 /// The value of one measurement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,18 +74,31 @@ pub struct GaugeSpec {
 
 impl GaugeSpec {
     /// A gauge called `name`, such as `"moisture-01"`, that measures in `unit`, such as `"%"`.
+    /// Call it in a `const`, so a wrong name fails the build.
+    ///
+    /// # Panics
+    ///
+    /// If `name` can't be a segment of a topic (see [`is_name_segment`]).
     #[must_use]
     pub const fn new(name: &'static str, unit: &'static str) -> Self {
         Self {
-            name,
             unit: Some(unit),
-            range: None,
+            ..Self::without_unit(name)
         }
     }
 
     /// A gauge whose value has no unit, such as an open door.
+    /// Call it in a `const`, so a wrong name fails the build.
+    ///
+    /// # Panics
+    ///
+    /// If `name` can't be a segment of a topic (see [`is_name_segment`]).
     #[must_use]
     pub const fn without_unit(name: &'static str) -> Self {
+        assert!(
+            is_name_segment(name),
+            "the name of a gauge can't be empty or have `/`, `+` or `#`"
+        );
         Self {
             name,
             unit: None,
@@ -92,8 +107,16 @@ impl GaugeSpec {
     }
 
     /// The same gauge, whose values go from `min` to `max`, both included.
+    ///
+    /// # Panics
+    ///
+    /// If `min` is above `max`.
     #[must_use]
     pub const fn with_range(self, min: i32, max: i32) -> Self {
+        assert!(
+            min <= max,
+            "the range of a gauge goes from its smallest value to its largest"
+        );
         Self {
             range: Some((min, max)),
             ..self
@@ -130,6 +153,16 @@ pub trait Gauge {
     }
     /// `None` until the first reading, or after a failed one
     fn latest(&self) -> Option<Reading>;
+}
+
+/// The first name that two of the gauges share, if any.
+#[must_use]
+pub fn repeated_name(gauges: &[&dyn Gauge]) -> Option<&'static str> {
+    let mut seen = BTreeSet::new();
+    gauges
+        .iter()
+        .map(|gauge| gauge.name())
+        .find(|name| !seen.insert(*name))
 }
 
 /// A gauge that holds the latest reading of one sensor.
@@ -228,5 +261,29 @@ mod tests {
     #[test]
     fn bool_becomes_bool() {
         assert_eq!(Value::from(true), Value::Bool(true));
+    }
+
+    #[test]
+    fn a_repeated_name_is_found() {
+        let percent = LatestGauge::new(FIXTURE_SPEC);
+        let millivolts = LatestGauge::new(GaugeSpec::new("moisture-01-mv", "mV"));
+        let copy = LatestGauge::new(GaugeSpec::new("moisture-01", "mV"));
+        assert_eq!(repeated_name(&[&percent, &millivolts]), None);
+        assert_eq!(
+            repeated_name(&[&percent, &millivolts, &copy]),
+            Some("moisture-01")
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the name of a gauge")]
+    fn a_name_with_a_topic_level_panics() {
+        assert_eq!(GaugeSpec::new("moisture/01", "%").name(), "moisture/01");
+    }
+
+    #[test]
+    #[should_panic(expected = "the range of a gauge")]
+    fn a_range_backwards_panics() {
+        assert_eq!(FIXTURE_SPEC.with_range(100, 0).range(), None);
     }
 }

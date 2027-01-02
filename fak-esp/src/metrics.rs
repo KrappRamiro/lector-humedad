@@ -15,8 +15,8 @@ use embassy_time::{Duration, Ticker};
 use esp_idf_svc::{
     hal::reset::ResetReason,
     sys::{
-        esp, esp_get_free_heap_size, esp_get_minimum_free_heap_size, esp_timer_get_time,
-        esp_wifi_sta_get_rssi,
+        MALLOC_CAP_DEFAULT, esp, esp_get_free_heap_size, esp_get_minimum_free_heap_size,
+        esp_timer_get_time, esp_wifi_sta_get_rssi, heap_caps_get_largest_free_block,
     },
 };
 use fak_core::meta::{self, Metrics};
@@ -42,12 +42,13 @@ pub(crate) fn send(mqtt: &MqttHandle) {
 }
 
 fn read() -> Metrics {
-    // SAFETY: these three take no arguments and only read counters.
-    let (uptime_us, heap_free, heap_min_free) = unsafe {
+    // SAFETY: these four only read counters and the lists of the heap, which locks itself.
+    let (uptime_us, heap_free, heap_min_free, largest_block) = unsafe {
         (
             esp_timer_get_time(),
             esp_get_free_heap_size(),
             esp_get_minimum_free_heap_size(),
+            heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT),
         )
     };
     Metrics {
@@ -56,6 +57,8 @@ fn read() -> Metrics {
         rssi: rssi(),
         heap_free,
         heap_min_free,
+        // `usize` is 32 bits on this chip.
+        heap_largest_block: u32::try_from(largest_block).unwrap_or(u32::MAX),
         reset_reason: reset_reason_name(ResetReason::get()),
         ts: sntp::unix_secs(),
     }

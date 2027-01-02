@@ -3,6 +3,10 @@
 //! Create each [`GpioSwitch`] early in `main`, so its load is in the safe state before the network is up.
 //! Then run [`switch_loop`] as a task.
 //!
+//! That is not enough by itself: from a reset until `main` runs, the chip doesn't drive the pin, and some pins have a pull-up or are outputs.
+//! Give the load an external resistor to its off level, and don't put one that is on at a high level on GPIO6, GPIO9 or GPIO18 to GPIO21.
+//! See "GPIO" in the [ESP32-C3 hardware design guidelines](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/schematic-checklist.html#gpio).
+//!
 //! **Nothing here limits how long a switch stays on.** Add that limit before connecting a pump.
 //!
 //! ```no_run
@@ -85,16 +89,21 @@ fn level(on_level: Level, state: SwitchState) -> Level {
 ///
 /// When a task ends, [`tasks::run_until_exit`](crate::tasks::run_until_exit) drops the others, and the device waits for over 10 s before it restarts.
 /// A pump must not run meanwhile.
-struct SafeOutputs<'a, const N: usize> {
+struct SafeOutputs<'m, 'a, const N: usize> {
+    mqtt: &'m MqttHandle,
     switches: &'static [Switch; N],
     outputs: [&'a mut dyn SwitchOutput; N],
 }
 
-impl<const N: usize> Drop for SafeOutputs<'_, N> {
+impl<const N: usize> Drop for SafeOutputs<'_, '_, N> {
     fn drop(&mut self) {
         for (switch, output) in self.switches.iter().zip(&mut self.outputs) {
-            if let Err(e) = output.set(switch.safe_value) {
-                log::error!("{} didn't go to its safe value: {e}", switch.id);
+            match output.set(switch.safe_value) {
+                Ok(()) => {
+                    self.mqtt
+                        .report_state(switch.id, switch.safe_value, sntp::unix_secs());
+                }
+                Err(e) => log::error!("{} didn't go to its safe value: {e}", switch.id),
             }
         }
     }
@@ -105,19 +114,30 @@ impl<const N: usize> Drop for SafeOutputs<'_, N> {
 /// `outputs` has one output for each of `switches`, in the same order, and the compiler checks the count.
 /// `switches` must be the list that the device gave to `network::Config::actionables`.
 ///
-/// A switch keeps its state while the device is offline.
-/// If the tasks end, each output goes back to its safe value.
+/// It ends at once if the lists differ or if an output can't go to its safe value, and the device shows `E-86`.
+///
+/// A switch keeps its state while the broker is down.
+/// If the tasks end, for example because WiFi was down for too long, each output goes back to its safe value.
 pub async fn switch_loop<const N: usize>(
     mqtt: &MqttHandle,
     switches: &'static [Switch; N],
     outputs: [&mut dyn SwitchOutput; N],
 ) {
-    let mut safe = SafeOutputs { switches, outputs };
+    let mut safe = SafeOutputs {
+        mqtt,
+        switches,
+        outputs,
+    };
+    if mqtt.actionables().switches() != switches.as_slice() {
+        log::error!("switch_loop and network::Config::actionables have different switches");
+        return;
+    }
     for (switch, output) in switches.iter().zip(&mut safe.outputs) {
-        match output.set(switch.safe_value) {
-            Ok(()) => mqtt.report_state(switch.id, switch.safe_value, sntp::unix_secs()),
-            Err(e) => log::error!("{} didn't go to its safe value: {e}", switch.id),
+        if let Err(e) = output.set(switch.safe_value) {
+            log::error!("{} didn't go to its safe value: {e}", switch.id);
+            return;
         }
+        mqtt.report_state(switch.id, switch.safe_value, sntp::unix_secs());
     }
     loop {
         let command = mqtt.receive_command().await;

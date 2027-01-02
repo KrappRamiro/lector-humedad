@@ -158,14 +158,14 @@ impl Topics {
             .strip_prefix(self.device_id.as_str())?
             .strip_prefix("/actionables/")?
             .strip_suffix("/command")?;
-        is_actionable_id(actionable).then_some(actionable)
+        is_name_segment(actionable).then_some(actionable)
     }
 }
 
-/// Whether `id` can name an actionable: not empty, and without `/`, `+` or `#`.
+/// Whether `id` can name an actionable or a reading, as one segment of a topic: not empty, and without `/`, `+` or `#`.
 /// A `/` would add a topic level, and `+` or `#` would make the subscribe filter a wildcard.
 #[must_use]
-pub const fn is_actionable_id(id: &str) -> bool {
+pub const fn is_name_segment(id: &str) -> bool {
     if id.is_empty() {
         return false;
     }
@@ -311,15 +311,15 @@ mod tests {
     }
 
     #[test]
-    fn valid_actionable_ids() {
-        assert!(is_actionable_id("ping"));
-        assert!(is_actionable_id("relay-on"));
+    fn valid_name_segments() {
+        assert!(is_name_segment("ping"));
+        assert!(is_name_segment("relay-on"));
     }
 
     #[test]
-    fn invalid_actionable_ids() {
+    fn invalid_name_segments() {
         for name in ["", "led/on", "a+b", "#"] {
-            assert!(!is_actionable_id(name), "{name:?}");
+            assert!(!is_name_segment(name), "{name:?}");
         }
     }
 

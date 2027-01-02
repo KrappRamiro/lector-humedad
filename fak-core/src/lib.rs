@@ -6,6 +6,7 @@ pub mod device_config;
 pub mod fault;
 pub mod gauge;
 pub mod host;
+pub mod interval;
 pub mod melody;
 pub mod meta;
 pub mod moisture;
