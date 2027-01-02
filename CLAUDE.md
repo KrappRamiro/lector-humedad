@@ -138,7 +138,7 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
    - GPIO10 drives about 20 mA by default (ESP32-C3 datasheet, section 2.2), so an NPN transistor (2N2222) switches the buzzer:
      - The `5V` pin to 47 ohms, then the buzzer, then the collector. The emitter goes to GND.
      - GPIO10 to the base through 470 ohms, and 8.8 kilohms from the base to GND, which keeps the buzzer off during boot.
-     - A 1N4007 in parallel with the buzzer, with its stripe (cathode) on the side of the 47 ohms. It absorbs the coil's voltage spike.
+     - A 1N5819 in parallel with the buzzer, with its stripe (cathode) on the side of the 47 ohms. It absorbs the coil's voltage spike.
    - The `5V` pin comes from USB (measured 5.15 V), so the buzzer's current doesn't pass through the 3.3 V regulator.
    - Before wiring a passive buzzer straight to a pin, measure its resistance: tens of ohms means a coil, which needs the transistor.
    - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`.
