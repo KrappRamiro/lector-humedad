@@ -10,6 +10,7 @@ pub mod melody;
 pub mod meta;
 pub mod moisture;
 pub mod morse;
+pub mod newest;
 pub mod payload;
 pub mod readout;
 pub mod topics;
