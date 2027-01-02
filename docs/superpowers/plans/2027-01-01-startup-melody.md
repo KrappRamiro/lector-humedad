@@ -1,5 +1,7 @@
 # Startup melody
 
+> Done. Later changes replaced parts of it: the player is `async` and waits with `embassy_time` (`fak-esp/src/sound.rs`), so the limit of 10 ms ticks below no longer applies.
+
 **Goal:** the buzzer plays the "1-up" jingle of Kirby Super Star every time a device finishes its setup.
 
 **Architecture:** `fak-core` holds the notes and the function that plays them, with host tests. `fak-esp` lets `PassiveBuzzer` change its tone. `main.rs` plays it.
@@ -71,4 +73,4 @@ Files: `src/main.rs`, `CLAUDE.md`.
   2. Unplug and plug the USB: the same.
   3. After a melody, turn the access point off. After 3 minutes (`DOWN_LIMIT`) `E-1B` sounds.
      Leave it off: the next boot fails with `E-17`, in a boot that never changed the tone. Both codes must have the same pitch.
-- [ ] **Step 3: gate, review, commit.** `CLAUDE.md` gets the melody in Layout and in the buzzer's description, the note about `ActiveBuzzer`, and under Buzzer that single notes sounded better than PWM samples.
+- [x] **Step 3: gate, review, commit.** `CLAUDE.md` gets the melody in Layout and in the buzzer's description, the note about `ActiveBuzzer`, and under Buzzer that single notes sounded better than PWM samples.

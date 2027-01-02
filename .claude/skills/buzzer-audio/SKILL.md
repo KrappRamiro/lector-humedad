@@ -53,7 +53,7 @@ So the percentage alone decides nothing: `HELPER` and `PAUSE` pass with a lot of
    - Bells and metallic sounds: a partial at 2.67 times the note is normal. The note is the lower one.
    - Leave out the echo at the end, the low slides, and a hum that stays under the notes: where only the hum sounds, write a rest.
    - Keep a short neighbor note if it lasts 30 ms or more. Under that it is usually the window of 32 ms mixing two notes.
-3. **Round each length to 10 ms.** The FreeRTOS tick is 10 ms, and `FreeRtos::delay_ms` rounds up. The shortest useful note is 10 ms, and 30 ms or more is clearer.
+3. **Round each length to 10 ms.** That is the step of `tracks.py`, so a finer length would be a guess. The player itself waits with 1 µs of resolution. A note of 30 ms or more is clearer.
 4. **Check and generate the Rust:**
 
    ```bash
@@ -73,7 +73,7 @@ Don't add recorded audio to the repo. It is public, and the recordings belong to
 - Melodies: one module per source, `fak-core/src/melody/<source>.rs`, used as `kirby::DOOR`.
   The source is the game, song or product the sounds come from. A sound of our own goes in `device.rs`.
   A new module needs `pub mod <source>;` in `melody.rs`, `use super::{Note, rest, tone};`, and the test block of `kirby.rs` with its own `MELODIES` table.
-  Each melody has a row in that table. The tests check its length, the 10 ms steps and that it is audible, but not whether this buzzer plays it well: only `melody.py` does.
+  Each melody has a row in that table. The test checks its total length, and a tone outside 100 to 20000 Hz fails the build. Only `melody.py` checks whether this buzzer plays it well.
 - During the setup in `main.rs`: `sound::play_blocking(&mut buzzer, &kirby::DOOR)`. Nothing else runs until it ends.
 - While the tasks run: `sounds.play(&kirby::DOOR)`, which returns at once. `SoundQueue::run` is the task that owns the buzzer, and plays up to 4 waiting melodies in order.
   Never call `play_blocking` inside a task: it stops the sensor and the display.

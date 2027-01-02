@@ -1,6 +1,6 @@
 //! Sounds of Kirby Super Star, as single notes.
 //!
-//! Every length is a multiple of 10 ms, because the device waits in ticks of 10 ms.
+//! Every length is a multiple of 10 ms, the step of the analysis that the notes come from.
 
 use super::{Note, rest, tone};
 
@@ -161,27 +161,6 @@ mod tests {
         for (name, notes, expected_ms) in MELODIES {
             let total: u32 = notes.iter().map(|note| note.millis()).sum();
             assert_eq!(total, expected_ms, "{name}");
-        }
-    }
-
-    #[test]
-    fn melody_lengths_are_whole_ticks() {
-        for (name, notes, _) in MELODIES {
-            for note in notes {
-                let millis = note.millis();
-                assert!(millis > 0 && millis.is_multiple_of(10), "{name}: {note:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn melody_tones_are_audible() {
-        for (name, notes, _) in MELODIES {
-            for note in notes {
-                if let Note::Tone { hertz, .. } = note {
-                    assert!((100..=20_000).contains(hertz), "{name}: {note:?}");
-                }
-            }
         }
     }
 }

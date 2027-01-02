@@ -36,12 +36,21 @@ impl Note {
 }
 
 /// Builds a [`Note::Tone`], so a melody reads as a table.
+///
+/// A bad note would only cut the melody on the device, with a line in the log.
+/// So it panics here instead, which fails the build of a melody in a `const`.
 const fn tone(hertz: u32, millis: u32) -> Note {
+    assert!(
+        100 <= hertz && hertz <= 20_000,
+        "a tone must be 100 to 20000 Hz"
+    );
+    assert!(millis > 0, "a note must last more than 0 ms");
     Note::Tone { hertz, millis }
 }
 
 /// Builds a [`Note::Rest`].
 const fn rest(millis: u32) -> Note {
+    assert!(millis > 0, "a rest must last more than 0 ms");
     Note::Rest { millis }
 }
 

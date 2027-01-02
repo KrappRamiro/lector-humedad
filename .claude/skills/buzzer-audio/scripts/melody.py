@@ -30,7 +30,7 @@ if len(words) % 2:
 melody = []
 for name, millis in zip(words[::2], map(int, words[1::2])):
     if millis <= 0 or millis % 10:
-        sys.exit(f"{name} {millis}: a length must be a multiple of 10 ms")
+        sys.exit(f"{name} {millis}: a length must be a multiple of 10 ms, the step of tracks.py")
     if name == "-":
         melody.append((name, 0, 0, millis))
         continue
