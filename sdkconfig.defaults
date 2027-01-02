@@ -18,3 +18,11 @@ CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 CONFIG_LOG_COLORS=y
 
 CONFIG_MQTT_PROTOCOL_5=y
+
+# These LOOK like comments, but ESP-IDF's configuration system reads # CONFIG_X is not set as "X = no"
+
+# The devices only join a home WiFi network (WPA2 or WPA3 with a password), so these parts of the WiFi driver would only take flash.
+# Creating a network of its own (SoftAP). Turn it on again for a setup page served by the device.
+# CONFIG_ESP_WIFI_SOFTAP_SUPPORT is not set
+# Joining a network with a user and a certificate, like the ones of companies and universities (WPA Enterprise).
+# CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT is not set
