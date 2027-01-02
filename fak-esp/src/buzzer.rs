@@ -3,8 +3,9 @@
 //! Two kinds of buzzer exist, and both types here are a [`Beeper`]:
 //!
 //! - [`ActiveBuzzer`]: the buzzer has its own oscillator, so it sounds while its pin is high.
-//! - [`PassiveBuzzer`]: the buzzer is a bare piezo disc, so it needs a square wave.
+//! - [`PassiveBuzzer`]: the buzzer has no oscillator, so it needs a square wave.
 //!   The LEDC peripheral (the ESP32 PWM generator) makes the wave.
+//!   It can be a piezo or an electromagnetic one, whose coil needs a transistor between the pin and the buzzer.
 //!
 //! The device builds the one it has wired and passes it to [`crate::restart::fail`].
 
@@ -77,7 +78,7 @@ impl Beeper for ActiveBuzzer {
     }
 }
 
-/// A bare piezo buzzer, driven with a square wave from the LEDC peripheral.
+/// A buzzer without an oscillator, driven with a square wave from the LEDC peripheral.
 /// The ESP32-C3 has only low-speed LEDC timers and channels.
 pub struct PassiveBuzzer {
     /// Declared before `_timer`, so it drops first.
@@ -89,7 +90,7 @@ pub struct PassiveBuzzer {
 impl PassiveBuzzer {
     /// Configures `timer` at `frequency_hz` and `channel` on `pin`, with the buzzer silent (duty 0).
     ///
-    /// `frequency_hz` is the tone. A piezo sounds loudest at its resonant frequency, which its datasheet gives.
+    /// `frequency_hz` is the tone. A buzzer sounds loudest at its resonant frequency, which its datasheet gives.
     ///
     /// # Errors
     ///

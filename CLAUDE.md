@@ -132,12 +132,15 @@ Board: ESP32-C3 Super Mini. Single-core RISC-V, target
      or `ActiveBuzzer`. The other line stays commented.
    - Active buzzer (own oscillator, sounds with DC): GPIO10 to `+`, GND to
      `-`. The pin drives it high while it sounds.
-   - Passive buzzer (bare piezo, needs a wave): GPIO10 to one terminal, GND
-     to the other. LEDC sends a 2700 Hz square wave
-     (`BUZZER_FREQUENCY_HZ` in `src/main.rs`, tune it to the buzzer).
-   - GPIO10 drives about 20 mA by default (ESP32-C3 datasheet, section
-     2.2). A buzzer that draws more needs a transistor between the pin and
-     the buzzer.
+   - Passive buzzer (needs a wave): LEDC sends a 2048 Hz square wave (`BUZZER_FREQUENCY_HZ` in `src/main.rs`, tune it to the buzzer).
+     The one on this board is electromagnetic: its coil measures 42 ohms, so 3.3 V would push about 79 mA through it.
+     It looks like the INGHAi GMC12085L100-42R2048 (5 V, 50 mA, 2048 Hz, https://www.lcsc.com/product-detail/C530345.html), but the exact model is not confirmed.
+   - GPIO10 drives about 20 mA by default (ESP32-C3 datasheet, section 2.2), so an NPN transistor (2N2222) switches the buzzer:
+     - The `5V` pin to 47 ohms, then the buzzer, then the collector. The emitter goes to GND.
+     - GPIO10 to the base through 470 ohms, and 8.8 kilohms from the base to GND, which keeps the buzzer off during boot.
+     - A 1N4007 in parallel with the buzzer, with its stripe (cathode) on the side of the 47 ohms. It absorbs the coil's voltage spike.
+   - The `5V` pin comes from USB (measured 5.15 V), so the buzzer's current doesn't pass through the 3.3 V regulator.
+   - Before wiring a passive buzzer straight to a pin, measure its resistance: tens of ohms means a coil, which needs the transistor.
    - Code: `fak-esp/src/buzzer.rs`, Morse in `fak-core/src/morse.rs`.
 
 ## Local MQTT broker

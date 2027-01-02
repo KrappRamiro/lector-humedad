@@ -63,7 +63,7 @@ const WIFI_MAX_TX_POWER: TxPower = match TxPower::new(30) {
 
 /// The tone of the passive buzzer, in hertz.
 /// Tune it to the buzzer in use: its datasheet gives the resonant frequency, where it sounds loudest.
-const BUZZER_FREQUENCY_HZ: u32 = 2700;
+const BUZZER_FREQUENCY_HZ: u32 = 2048;
 
 // The LEDC timer rejects 0, and that failure (`E-51`) can't be shown or sounded, so a bad value must fail the build.
 const _: () = assert!(
