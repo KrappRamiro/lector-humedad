@@ -254,6 +254,11 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
   Wait for a new `online` on `meta/availability` first, and accept only messages with a later `ts`.
 - `espefuse summary` leaves the chip stopped in the bootloader, so the device goes silent with no error.
   Run `espflash reset -p /dev/ttyACMn` after it.
+- When the board doesn't do what it should, find the error yourself. The user gave permission for this on 2027-01-01:
+  record with the PC's microphone to hear the buzzer, run `cargo run`, and take over the serial port, closing the user's `espflash --monitor` if it holds it.
+  Record only the test, and delete the recording afterwards.
+- `espflash` resets the board over USB (`ResetReason::USBPeripheral`), so the startup melody doesn't play after a flash or when a monitor starts.
+  It needs the USB unplugged and plugged in again, and nothing run on the port until the display shows a reading.
 - A board on `/dev/ttyACM*` can still be in the middle of wiring.
   When the user said they would tell you, wait for their message before flashing or testing.
 - Don't pass the MQTT password with `-P`: any process list shows it.
