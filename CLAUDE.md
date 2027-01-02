@@ -256,6 +256,7 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
 - When the board doesn't do what it should, find the error yourself. The user gave permission for this on 2027-01-01:
   record with the PC's microphone to hear the buzzer, run `cargo run`, and take over the serial port, closing the user's `espflash --monitor` if it holds it.
   Record only the test, and delete the recording afterwards.
+  Compare what sounded with the serial log of the same boot: a fault code in Morse was once taken for the startup melody.
 - A board on `/dev/ttyACM*` can still be in the middle of wiring.
   When the user said they would tell you, wait for their message before flashing or testing.
 - Don't pass the MQTT password with `-P`: any process list shows it.
@@ -278,6 +279,8 @@ The broker is the Mosquitto service of `../fak-supporting`. Read broker facts th
 - When a check finds something to fix in code or docs, fix it in the same session.
   Don't defer it to a later request; only replies posted to GitHub wait for the user.
 - When a constraint in a request needs new support code (a "no anyhow in fak-esp" rule once led to a 200-line cause-chain printer to save 6 lines in `main.rs`), state the cost against the gain and ask before writing it.
+- Build the simplest behavior the user asked for, without extra conditions on when it happens.
+  The startup melody first played only at power-on, to keep restarts quiet, and it looked broken after every flash until the condition was removed.
 - Removing an error code leaves a gap in its area, and the user wants none: move the later codes of that area down in the same change.
   The free space between areas, and between the display, ADC and buzzer ranges, is on purpose.
   Search for the variant names too, not only `E-XX`: the Morse tests expect the exact steps of some codes.
